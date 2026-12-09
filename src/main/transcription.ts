@@ -62,6 +62,17 @@ export interface TranscribeOptions {
   shouldYieldToActiveDictation?: () => boolean;
 }
 
+// Live clips at or under this length with at most this many words keep a low-confidence result instead of a fallback request.
+export const SHORT_CLIP_NO_FALLBACK_SECONDS = 2.0;
+export const SHORT_CLIP_NO_FALLBACK_MAX_WORDS = 4;
+const WORD_TOKEN_PATTERN = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)?/gu;
+
+// False only for a short clip with a short transcript. Errors and recovery do not reach this check.
+export function shouldFallBackAfterSuspicious(result: TranscriptionResult, clip: AudioClip): boolean {
+  const wordCount = (result.rawText.match(WORD_TOKEN_PATTERN) ?? []).length;
+  return !(clip.durationSeconds <= SHORT_CLIP_NO_FALLBACK_SECONDS && wordCount <= SHORT_CLIP_NO_FALLBACK_MAX_WORDS);
+}
+
 export function getTranscriptionTimeoutMs(clip: AudioClip): number {
   const chunkSize = Math.max(1, Math.floor(clip.sampleRate * MAX_SINGLE_STT_CLIP_SECONDS));
   const overlap = Math.max(0, Math.min(chunkSize - 1, Math.floor(clip.sampleRate * STT_CHUNK_OVERLAP_SECONDS)));
@@ -257,15 +268,20 @@ export class TranscriptionService {
               deadlineAt: options?.deadlineAt ? new Date(options.deadlineAt).toISOString() : null,
             });
             const lowConfidence = quality.avgLogprob != null && quality.avgLogprob < LOW_LOGPROB_THRESHOLD;
-            if (options?.rejectResult?.(withQuality) || lowConfidence) {
+            const callerRejected = options?.rejectResult?.(withQuality) ?? false;
+            if (callerRejected || lowConfidence) {
               lastRejectedResult = withQuality;
               if (attemptIndex < attempts.length - 1) {
                 warn("transcription", `Provider "${id}" returned a low-confidence transcript; retrying transcription`);
                 continue;
               }
               if (settings.failoverEnabled && providerIndex < chain.length - 1) {
-                warn("transcription", `Provider "${id}" returned suspicious transcript; trying next provider`);
-                break;
+                // Only a confidence-only failure on a short clip skips the fallback. Caller rejections always fall back.
+                if (options?.recovery || callerRejected || shouldFallBackAfterSuspicious(withQuality, attempt.clip)) {
+                  warn("transcription", `Provider "${id}" returned suspicious transcript; trying next provider`);
+                  break;
+                }
+                debug("transcription", "Skipped fallback: short low-confidence clip");
               }
             }
             return { ...withQuality, quality: { ...quality, attemptCount: providerAttempts.length }, providerAttempts };
