@@ -4,7 +4,13 @@ const MIN_TERM_LENGTH = 3;
 const MAX_TERM_LENGTH = 40;
 
 const EMAIL_MASK_RE = /\S*@\S*?(?=[.,;:!?)'"\]]*(?:\s|$))/g;
-const URL_MASK_RE = /(?:https?:\/\/|www\.)\S*?(?=[.,;:!?)'"\]]*(?:\s|$))/gi;
+const URL_MASK_RE =
+  /(?:(?:https?:\/\/|www\.)\S*?|(?<![/.\w-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d+)?\/\S*?)(?=[.,;:!?)'"\]]*(?:\s|$))/gi;
+const SECRET_LABEL_RE =
+  /(?:\b(?:password|passwd|passcode|passphrase|pwd|pin|token|secret|api[\s_-]*key|access[\s_-]*key|auth[\s_-]*key)|[A-Za-z0-9_-]*(?:password|passwd|passcode|passphrase|secret|token|api[_-]?key|access[_-]?key|auth[_-]?key)|[A-Za-z0-9_-]+[_-](?:pin|pwd))\b\s*(?:[:=]|is\b)\s*\S+?(?=[.,;:!?)'"\]]*(?:\s|$))/gi;
+const CAMEL_SECRET_LABEL_RE =
+  /\b[a-z][A-Za-z0-9]*(?:Pin|Pwd)\b\s*(?:[:=]|is\b)\s*\S+?(?=[.,;:!?)'"\]]*(?:\s|$))/g;
+const SECRET_IDENTIFIER_RE = /(?:password|passwd|passcode|passphrase|secret|apikey|api_key|api-key|token|access_key|auth_key)/i;
 const TOKEN_RE = /[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*/g;
 const SECRET_PREFIX_RE = /^(?:sk-|sk_|pk_|rk_|gsk_|ghp_|gho_|ghu_|ghs_|xox[abps]-|aiza|akia)/i;
 const CAMEL_OR_PASCAL_RE = /^[A-Za-z]+$/;
@@ -43,7 +49,7 @@ function shannonEntropy(value: string): number {
 }
 
 function isLikelySecretToken(token: string): boolean {
-  if (SECRET_PREFIX_RE.test(token)) return true;
+  if (SECRET_PREFIX_RE.test(token) || SECRET_IDENTIFIER_RE.test(token)) return true;
   if (token.length < 24) return false;
   const hasLower = /[a-z]/.test(token);
   const hasUpper = /[A-Z]/.test(token);
@@ -92,7 +98,11 @@ export function extractContextTerms(
   const windowText = value.slice(-MAX_CONTEXT_WINDOW_CHARS);
   if (!windowText.trim()) return [];
 
-  const sanitized = windowText.replace(EMAIL_MASK_RE, " ").replace(URL_MASK_RE, " ");
+  const sanitized = windowText
+    .replace(EMAIL_MASK_RE, " ")
+    .replace(URL_MASK_RE, " ")
+    .replace(SECRET_LABEL_RE, " ")
+    .replace(CAMEL_SECRET_LABEL_RE, " ");
   const seen = new Set<string>(
     (existingTerms ?? [])
       .map((term) => term.trim().toLowerCase())

@@ -179,4 +179,34 @@ describe("formatTranscript", () => {
       expect(cleanupText({ rawText: "sounds good", settings: { ...DEFAULT_SETTINGS, stylePreset: style } })).toBe("Sounds good.");
     }
   });
+
+  it("preserves email greeting commas, body paragraphs, and sign-off line breaks in email style", () => {
+    const emailSettings = { ...DEFAULT_SETTINGS, stylePreset: "email" as const };
+    expect(cleanupText({
+      rawText: "Hi Priya,\n\nThanks for sending the deck. I will review it tomorrow.\n\nThanks,\nOnkar",
+      settings: emailSettings,
+    })).toBe("Hi Priya,\n\nThanks for sending the deck. I will review it tomorrow.\n\nThanks,\nOnkar");
+
+    expect(cleanupText({
+      rawText: "Hi Priya,\nThanks for the deck.\nThanks,\nOnkar",
+      settings: emailSettings,
+    })).toBe("Hi Priya,\nThanks for the deck.\nThanks,\nOnkar");
+
+    expect(cleanupText({
+      rawText: "Dear Dr. Smith,\n\nPlease see the attached summary.\n\nBest regards,\nPriya Patel",
+      settings: emailSettings,
+    })).toBe("Dear Dr. Smith,\n\nPlease see the attached summary.\n\nBest regards,\nPriya Patel");
+  });
+
+  it("preserves casual and developer single-sentence line style across multiline input", () => {
+    expect(cleanupText({
+      rawText: "sounds good\nsee you then",
+      settings: { ...DEFAULT_SETTINGS, stylePreset: "casual" },
+    })).toBe("Sounds good\nSee you then");
+
+    expect(cleanupText({
+      rawText: "check config\nrun tests",
+      settings: { ...DEFAULT_SETTINGS, stylePreset: "developer" },
+    })).toBe("Check config\nRun tests");
+  });
 });

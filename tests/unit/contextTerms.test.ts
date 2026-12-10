@@ -77,4 +77,17 @@ describe("extractContextTerms", () => {
     expect(terms).not.toContain("myTermAAVal");
     expect(terms[0]).toBe("myTermBBVal");
   });
+
+  it("masks secret and password values next to labels and drops secret-named identifiers", () => {
+    expect(extractContextTerms("Password: HunterTwo and myPassword is CorrectHorse")).toEqual([]);
+    expect(extractContextTerms("token=MySecretVal api_key: MyApiKey passcode is SecretPhrase")).toEqual([]);
+    expect(extractContextTerms("Check userPassword, auth_token, clientSecret, and myApiKey in Vaani.")).toEqual(["Vaani"]);
+    expect(extractContextTerms("Set Password: HunterTwo. Then open Vaani.")).toEqual(["Vaani"]);
+  });
+
+  it("masks bare-domain URLs with paths while keeping filenames and repo file paths", () => {
+    expect(extractContextTerms("example.com/secret/Path")).toEqual([]);
+    expect(extractContextTerms("Visit api.example.co.uk/v1/AuthToken. Check Vaani.")).toEqual(["Vaani"]);
+    expect(extractContextTerms("check CLAUDE.md and src/transcription.ts")).toEqual(["CLAUDE.md", "transcription.ts"]);
+  });
 });
