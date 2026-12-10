@@ -8,14 +8,7 @@ import { AnthropicLlmProvider } from "@main/providers/anthropic/anthropicLlm";
 import { OpenRouterLlmProvider } from "@main/providers/openrouter/openRouterLlm";
 import { OpenAILlmProvider } from "@main/providers/openai/openaiLlm";
 import { GroqLlmProvider } from "@main/providers/groq/groqLlm";
-
-const groqCreate = vi.hoisted(() => vi.fn());
-
-vi.mock("groq-sdk", () => ({
-  default: class {
-    chat = { completions: { create: groqCreate } };
-  },
-}));
+import { ALREADY_CLEAN_REASON, FORMATTER_KEY_REJECTED_REASON } from "@main/providers/formatting-constants";
 
 const registryState = vi.hoisted(() => ({
   providers: new Map<string, TranscriptionProvider>(),
@@ -477,7 +470,7 @@ describe("TranscriptionService failover chain", () => {
     const { TranscriptionService } = await import("@main/transcription");
     const service = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, transcriptionProvider: "groq", formattingProvider: "groq-llm", offlineMode, groqApiKey: "groq-key" }));
 
-    await expect(service.formatTranscriptDetailed("Keep this text unchanged")).resolves.toMatchObject({ formatterUsed: "llm" });
+    await expect(service.formatTranscriptDetailed("Keep this text unchanged when the formatter runs here")).resolves.toMatchObject({ formatterUsed: "llm" });
     expect(format).toHaveBeenCalledTimes(1);
   });
 
@@ -869,7 +862,7 @@ describe("TranscriptionService failover chain", () => {
     const { TranscriptionService } = await import("@main/transcription");
     const service = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, transcriptionProvider: "groq", formattingProvider: "groq-llm", groqApiKey: "groq-key" }));
 
-    expect(await service.formatTranscriptDetailed("we ship 2 boxes Tuesday")).toEqual({
+    expect(await service.formatTranscriptDetailed("uh we ship 2 boxes Tuesday")).toEqual({
       text: "we ship 2 boxes Tuesday",
       formatterUsed: "guard-fallback",
       formatterStatus: "rejected",
@@ -883,7 +876,7 @@ describe("TranscriptionService failover chain", () => {
     const { TranscriptionService } = await import("@main/transcription");
     const service = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, transcriptionProvider: "groq", formattingProvider: "groq-llm", groqApiKey: "groq-key" }));
 
-    expect(await service.formatTranscriptDetailed("send the report today")).toMatchObject({
+    expect(await service.formatTranscriptDetailed("uh send the report today")).toMatchObject({
       text: "send the report today",
       formatterUsed: "guard-fallback",
       formatterStatus: "rejected",
@@ -906,7 +899,7 @@ describe("TranscriptionService failover chain", () => {
     const { TranscriptionService } = await import("@main/transcription");
     const service = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, transcriptionProvider: "groq", formattingProvider: "groq-llm", groqApiKey: "groq-key" }));
 
-    expect(await service.formatTranscriptDetailed("send the report today")).toEqual({
+    expect(await service.formatTranscriptDetailed("uh send the report today")).toEqual({
       text: "Send the report today.",
       formatterUsed: "llm",
       formatterStatus: "ran",
@@ -920,7 +913,7 @@ describe("TranscriptionService failover chain", () => {
     const { TranscriptionService } = await import("@main/transcription");
     const service = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, transcriptionProvider: "groq", formattingProvider: "groq-llm", groqApiKey: "groq-key" }));
 
-    expect(await service.formatTranscriptDetailed("send the report today")).toMatchObject({
+    expect(await service.formatTranscriptDetailed("uh send the report today")).toMatchObject({
       text: "send the report today",
       formatterUsed: "none",
       formatterStatus: "failed",
@@ -972,7 +965,7 @@ describe("TranscriptionService failover chain", () => {
 
     const result = await service.formatTranscriptDetailed("alpha beta\n\ngamma delta");
 
-    expect(format).toHaveBeenCalledTimes(2);
+    expect(format).toHaveBeenCalledTimes(3);
     expect(result).toEqual({
       text: "alpha beta\n\nGamma delta.",
       formatterUsed: "guard-fallback",
@@ -995,11 +988,11 @@ describe("TranscriptionService failover chain", () => {
       groqApiKey: "groq-key",
     }));
 
-    const result = await service.formatTranscriptDetailed("I will be late.\n\nScratch that.\n\nI will be on time.");
+    const result = await service.formatTranscriptDetailed("I will be late.\n\nScratch that.\n\nI will be on time for the morning team sync.");
 
     expect(format).toHaveBeenCalledTimes(1);
-    expect(format).toHaveBeenCalledWith("I will be on time.", expect.anything());
-    expect(result.text).toBe("I will be on time.");
+    expect(format).toHaveBeenCalledWith("I will be on time for the morning team sync.", expect.anything());
+    expect(result.text).toBe("I will be on time for the morning team sync.");
   });
 
   it("retries one transient recovery failure before accepting the provider result", async () => {
@@ -1146,7 +1139,8 @@ describe("TranscriptionService failover chain", () => {
 });
 
 describe("formatter outcome at the transcription seam", () => {
-  const rawText = "we ship it Tuesday";
+  const rawText = "we ship the release to the production server Tuesday";
+  const formattedText = "We ship the release to the production server Tuesday.";
 
   beforeEach(() => {
     registryState.formattingProviders.set("groq-llm", GroqLlmProvider);
@@ -1158,7 +1152,6 @@ describe("formatter outcome at the transcription seam", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
-    groqCreate.mockReset();
   });
 
   async function serviceFor(formattingProvider: string, withKey = true, customPrompt = "") {
@@ -1183,10 +1176,10 @@ describe("formatter outcome at the transcription seam", () => {
   }
 
   it("records a formatter reply as ran and uses it", async () => {
-    stubFetch(jsonResponse({ choices: [{ message: { content: "We ship it Tuesday." } }] }));
+    stubFetch(jsonResponse({ choices: [{ message: { content: formattedText } }] }));
 
     await expect((await serviceFor("openrouter")).formatTranscriptDetailed(rawText)).resolves.toEqual({
-      text: "We ship it Tuesday.",
+      text: formattedText,
       formatterUsed: "llm",
       formatterStatus: "ran",
       formatterStatusReason: "Formatted.",
@@ -1205,8 +1198,8 @@ describe("formatter outcome at the transcription seam", () => {
     }
   });
 
-  function sentBody(fetchMock: ReturnType<typeof vi.fn>): { model: string; reasoning?: unknown; messages: { role: string; content: string }[] } {
-    return JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+  function sentBody(fetchMock: ReturnType<typeof vi.fn>, callIndex = 0): { model: string; reasoning?: unknown; messages: { role: string; content: string }[] } {
+    return JSON.parse(String(fetchMock.mock.calls[callIndex]?.[1]?.body));
   }
 
   it("turns reasoning off for Haiku and sends the Roman script rule for an English session with Devanagari", async () => {
@@ -1224,7 +1217,7 @@ describe("formatter outcome at the transcription seam", () => {
   });
 
   it("sends the one-script-per-sentence rule for auto, and no script rule for English-only text", async () => {
-    const fetchMock = stubFetch(jsonResponse({ choices: [{ message: { content: "We ship it Tuesday." } }] }));
+    const fetchMock = stubFetch(jsonResponse({ choices: [{ message: { content: formattedText } }] }));
     const service = await serviceFor("openrouter");
 
     await service.formatTranscriptDetailed("मी उद्या पुण्याला येतोय, संध्याकाळी भेटू.", { language: "auto" });
@@ -1236,19 +1229,20 @@ describe("formatter outcome at the transcription seam", () => {
   });
 
   it("keeps the script rule on the strict retry after the guard rejects a reply", async () => {
-    groqCreate
-      .mockResolvedValueOnce({ choices: [{ message: { content: "Meeting cancel." } }] })
-      .mockResolvedValueOnce({ choices: [{ message: { content: "Kal subah ki meeting cancel ho gayi hai." } }] });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: "Meeting cancel." } }] }))
+      .mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: "Kal subah ki meeting cancel ho gayi hai." } }] }));
+    vi.stubGlobal("fetch", fetchMock);
 
     await (await serviceFor("groq-llm")).formatTranscriptDetailed("कल सुबह की मीटिंग कैंसल हो गई है", { language: "en" });
 
-    const retrySystemPrompt = groqCreate.mock.calls[1]?.[0]?.messages?.[0]?.content;
+    const retrySystemPrompt = sentBody(fetchMock, 1).messages[0]?.content;
     expect(retrySystemPrompt).toMatch(/^You clean up dictated text\. Your previous reply added, reworded, or dropped words/);
     expect(retrySystemPrompt).toContain("Script: write every word in Roman letters.");
   });
 
   it("leaves reasoning alone for a model that cannot turn it off", async () => {
-    const fetchMock = stubFetch(jsonResponse({ choices: [{ message: { content: "We ship it Tuesday." } }] }));
+    const fetchMock = stubFetch(jsonResponse({ choices: [{ message: { content: formattedText } }] }));
     const { TranscriptionService } = await import("@main/transcription");
     const service = new TranscriptionService(() => ({
       ...DEFAULT_SETTINGS,
@@ -1266,7 +1260,7 @@ describe("formatter outcome at the transcription seam", () => {
   it.each([
     {
       id: "groq-llm",
-      setup: () => groqCreate.mockRejectedValue(new Error("Groq is down.")),
+      setup: () => vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("Groq is down."); })),
       reason: "Groq is down.",
     },
     {
@@ -1301,21 +1295,21 @@ describe("formatter outcome at the transcription seam", () => {
   });
 
   it("checks a Groq reply only after its reasoning block is removed", async () => {
-    groqCreate.mockResolvedValueOnce({ choices: [{ message: { content: "<think>Do not send it.</think>We ship it Tuesday." } }] });
+    const fetchMock = stubFetch(jsonResponse({ choices: [{ message: { content: `<think>Do not send it.</think>${formattedText}` } }] }));
 
     await expect((await serviceFor("groq-llm")).formatTranscriptDetailed(rawText)).resolves.toMatchObject({
-      text: "We ship it Tuesday.",
+      text: formattedText,
       formatterUsed: "llm",
       formatterStatus: "ran",
     });
-    expect(groqCreate).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("checks an OpenAI reply only after its reasoning block is removed", async () => {
-    stubFetch(jsonResponse({ choices: [{ message: { content: "<think>Sure, I'll format this.</think>We ship it Tuesday." } }] }));
+    stubFetch(jsonResponse({ choices: [{ message: { content: `<think>Sure, I'll format this.</think>${formattedText}` } }] }));
 
     await expect((await serviceFor("openai-llm")).formatTranscriptDetailed(rawText)).resolves.toMatchObject({
-      text: "We ship it Tuesday.",
+      text: formattedText,
       formatterUsed: "llm",
       formatterStatus: "ran",
     });
@@ -1377,7 +1371,7 @@ describe("formatter outcome at the transcription seam", () => {
     });
   });
 
-  it.each(["openai-llm", "anthropic"])("records a %s reply that stalls while the body is read as failed", async (id) => {
+  it.each(["groq-llm", "openai-llm", "anthropic"])("records a %s reply that stalls while the body is read as failed", async (id) => {
     const service = await serviceFor(id);
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => Promise.resolve(new Response(new ReadableStream({
@@ -1411,26 +1405,18 @@ describe("formatter outcome at the transcription seam", () => {
 
   it.each(["groq-llm", "openai-llm", "anthropic", "openrouter"])("sends the custom prompt to %s", async (id) => {
     const customPrompt = "Turn this into bullet points.";
-    groqCreate.mockResolvedValue({ choices: [{ message: { content: "We ship it Tuesday." } }] });
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse(id === "anthropic"
-      ? { content: [{ type: "text", text: "We ship it Tuesday." }] }
-      : { choices: [{ message: { content: "We ship it Tuesday." } }] }));
+      ? { content: [{ type: "text", text: formattedText }] }
+      : { choices: [{ message: { content: formattedText } }] }));
     vi.stubGlobal("fetch", fetchMock);
 
     await (await serviceFor(id, true, customPrompt)).formatTranscriptDetailed(rawText);
 
-    if (id === "groq-llm") {
-      expect(groqCreate).toHaveBeenCalledWith(
-        expect.objectContaining({ messages: [{ role: "system", content: expect.stringContaining(customPrompt) }, expect.anything()] }),
-        expect.anything(),
-      );
-    } else {
-      expect(fetchMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ body: expect.stringContaining(customPrompt) }));
-    }
+    expect(fetchMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ body: expect.stringContaining(customPrompt) }));
   });
 
   it("records an assistant-style OpenAI reply as rejected and keeps the raw text", async () => {
-    stubFetch(jsonResponse({ choices: [{ message: { content: "Here's the formatted transcript: We ship it Tuesday." } }] }));
+    stubFetch(jsonResponse({ choices: [{ message: { content: `Here's the formatted transcript: ${formattedText}` } }] }));
 
     await expect((await serviceFor("openai-llm")).formatTranscriptDetailed(rawText)).resolves.toEqual({
       text: rawText,
@@ -1462,5 +1448,174 @@ describe("formatter outcome at the transcription seam", () => {
       formatterStatusReason: "No API key.",
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("skips already-clean short transcripts without calling the provider unless customPrompt or literal mode is active", async () => {
+    const fetchMock = stubFetch(jsonResponse({ choices: [{ message: { content: "Please send the report today." } }] }));
+    const service = await serviceFor("openrouter");
+
+    await expect(service.formatTranscriptDetailed("please send the report today")).resolves.toEqual({
+      text: "please send the report today",
+      formatterUsed: "none",
+      formatterStatus: "skipped",
+      formatterStatusReason: ALREADY_CLEAN_REASON,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await expect((await serviceFor("openrouter", true, "Capitalize nicely.")).formatTranscriptDetailed("please send the report today")).resolves.toMatchObject({
+      formatterUsed: "llm",
+      formatterStatus: "ran",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("formats long single-paragraph transcripts in parallel chunks and reassembles them in order", async () => {
+    const sentence1 = `${Array.from({ length: 36 }, (_, i) => `alpha${i + 1}`).join(" ")}.`;
+    const sentence2 = `${Array.from({ length: 36 }, (_, i) => `beta${i + 1}`).join(" ")}.`;
+    const sentence3 = `${Array.from({ length: 36 }, (_, i) => `gamma${i + 1}`).join(" ")}.`;
+    const longTranscript = `${sentence1} ${sentence2} ${sentence3}`;
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const seenInputs: string[] = [];
+    const formatMock = vi.fn(async (chunk: string) => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      seenInputs.push(chunk);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      inFlight -= 1;
+      // Return a list marker on the last chunk to verify "\n" vs " " joining.
+      return chunk.startsWith("gamma1") ? `- ${chunk}` : chunk;
+    });
+    registryState.formattingProviders.set("groq-llm", formattingProvider("groq-llm", formatMock));
+
+    const { TranscriptionService } = await import("@main/transcription");
+    const service = new TranscriptionService(() => ({
+      ...DEFAULT_SETTINGS,
+      formattingProvider: "groq-llm",
+      groqApiKey: "groq-key",
+    }));
+
+    const result = await service.formatTranscriptDetailed(longTranscript);
+
+    expect(formatMock).toHaveBeenCalledTimes(3);
+    expect(peakInFlight).toBeGreaterThan(1);
+    expect(seenInputs).toEqual([sentence1, sentence2, sentence3]);
+    expect(result).toEqual({
+      text: `${sentence1} ${sentence2}\n- ${sentence3}`,
+      formatterUsed: "llm",
+      formatterStatus: "ran",
+      formatterStatusReason: "Formatted.",
+      contentGuardVerdict: { passed: true },
+    });
+  });
+
+  it("falls back only the rejected chunk in parallel chunking and marks partiallyFormatted", async () => {
+    const sentence1 = `${Array.from({ length: 36 }, (_, i) => `alpha${i + 1}`).join(" ")}.`;
+    const sentence2 = `${Array.from({ length: 36 }, (_, i) => `beta${i + 1}`).join(" ")}.`;
+    const longTranscript = `${sentence1} ${sentence2}`;
+
+    const formatMock = vi.fn(async (chunk: string) => (chunk.startsWith("alpha1") ? "Alpha dropped." : `Formatted: ${chunk}`));
+    // Use chunk itself without added words for chunk 2 so it passes the guard cleanly.
+    formatMock.mockImplementation(async (chunk: string) => (chunk.startsWith("alpha1") ? "Alpha dropped." : chunk));
+    registryState.formattingProviders.set("groq-llm", formattingProvider("groq-llm", formatMock));
+
+    const { TranscriptionService } = await import("@main/transcription");
+    const service = new TranscriptionService(() => ({
+      ...DEFAULT_SETTINGS,
+      formattingProvider: "groq-llm",
+      groqApiKey: "groq-key",
+    }));
+
+    const result = await service.formatTranscriptDetailed(longTranscript);
+
+    expect(result.formatterUsed).toBe("guard-fallback");
+    expect(result.formatterStatus).toBe("rejected");
+    expect(result.partiallyFormatted).toBe(true);
+    expect(result.text).toBe(`${sentence1} ${sentence2}`);
+  });
+
+  it.each(["openrouter", "anthropic", "groq-llm"] as const)("runs strict retry in TranscriptionService for %s and accepts when retry passes", async (id) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(id === "anthropic"
+        ? { content: [{ type: "text", text: "Ship Tuesday." }] }
+        : { choices: [{ message: { content: "Ship Tuesday." } }] }))
+      .mockResolvedValueOnce(jsonResponse(id === "anthropic"
+        ? { content: [{ type: "text", text: formattedText }] }
+        : { choices: [{ message: { content: formattedText } }] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await (await serviceFor(id)).formatTranscriptDetailed(rawText);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({
+      text: formattedText,
+      formatterUsed: "llm",
+      formatterStatus: "ran",
+      formatterStatusReason: "Formatted.",
+      contentGuardVerdict: { passed: true },
+    });
+  });
+
+  it("skips strict retry when remaining deadline is too tight", async () => {
+    const formatMock = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return "Short.";
+    });
+    registryState.formattingProviders.set("openrouter", formattingProvider("openrouter", formatMock));
+
+    const { TranscriptionService } = await import("@main/transcription");
+    const service = new TranscriptionService(() => ({
+      ...DEFAULT_SETTINGS,
+      formattingProvider: "openrouter",
+      providerApiKeys: [{ providerId: "openrouter", key: "test-key" }],
+    }));
+
+    const result = await service.formatTranscriptDetailed(rawText, { deadlineAt: Date.now() + 120 });
+
+    expect(formatMock).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      text: rawText,
+      formatterUsed: "guard-fallback",
+      formatterStatus: "rejected",
+    });
+  });
+
+  it("prioritizes 401 FORMATTER_KEY_REJECTED_REASON over other errors across concurrent chunks", async () => {
+    const sentence1 = `${Array.from({ length: 36 }, (_, i) => `alpha${i + 1}`).join(" ")}.`;
+    const sentence2 = `${Array.from({ length: 36 }, (_, i) => `beta${i + 1}`).join(" ")}.`;
+    const sentence3 = `${Array.from({ length: 36 }, (_, i) => `gamma${i + 1}`).join(" ")}.`;
+    const longTranscript = `${sentence1} ${sentence2} ${sentence3}`;
+
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = String(init?.body ?? "");
+      if (body.includes("alpha1")) return new Response("{}", { status: 500 });
+      if (body.includes("beta1")) return new Response("{}", { status: 401 });
+      return jsonResponse({ choices: [{ message: { content: sentence3 } }] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await (await serviceFor("groq-llm")).formatTranscriptDetailed(longTranscript);
+
+    expect(result.formatterStatus).toBe("failed");
+    expect(result.formatterStatusReason).toBe(FORMATTER_KEY_REJECTED_REASON);
+    expect(result.partiallyFormatted).toBe(true);
+  });
+
+  it("warms Groq connection when formattingProvider is groq-llm even if STT is openrouter", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { TranscriptionService } = await import("@main/transcription");
+    const service = new TranscriptionService(() => ({
+      ...DEFAULT_SETTINGS,
+      transcriptionProvider: "openrouter",
+      formattingProvider: "groq-llm",
+    }));
+
+    service.warmUp();
+
+    expect(fetchMock).toHaveBeenCalledWith("https://api.groq.com/openai/v1/models", expect.objectContaining({ method: "HEAD" }));
+    expect(fetchMock).toHaveBeenCalledWith("https://openrouter.ai/api/v1/models", expect.objectContaining({ method: "HEAD" }));
   });
 });

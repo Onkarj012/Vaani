@@ -77,6 +77,10 @@ export const MODEL_ENTRIES: readonly ModelEntry[] = [
     price: { unit: "1M tokens", amount: 0.15, outputAmount: 0.6 }, acceptsVocabularyHints: false, isReasoning: true, isHiddenFallback: false,
   },
   {
+    role: "cleanup", provider: "groq-llm", modelId: "meta-llama/llama-4-scout-17b-16e-instruct", displayName: "Llama 4 Scout (Fast)",
+    price: { unit: "1M tokens", amount: 0.11, outputAmount: 0.34 }, acceptsVocabularyHints: false, isReasoning: false, isHiddenFallback: false,
+  },
+  {
     role: "cleanup", provider: "openai-llm", modelId: "gpt-6-luna", displayName: "GPT-6 Luna",
     price: { unit: "1M tokens", amount: 0.05, outputAmount: 0.25 }, acceptsVocabularyHints: false, isReasoning: false, isHiddenFallback: false,
   },

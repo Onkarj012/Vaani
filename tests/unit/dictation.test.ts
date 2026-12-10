@@ -46,14 +46,6 @@ vi.mock("electron", () => ({
   }
 }));
 
-const groqCreate = vi.hoisted(() => vi.fn());
-
-vi.mock("groq-sdk", () => ({
-  default: class {
-    chat = { completions: { create: groqCreate } };
-  },
-}));
-
 // Dictionary suggestions are off by default; these tests cover the prompt flow, so they turn it on.
 const SUGGESTING_SETTINGS: Settings = { ...DEFAULT_SETTINGS, suggestDictionaryWords: true };
 
@@ -1483,33 +1475,40 @@ describe("DictationService", () => {
   });
 
   it("inserts the literal text and warns when the formatter drops a number", async () => {
-    groqCreate.mockResolvedValue({ choices: [{ message: { content: "Please send the reports today." } }] });
-    const traceDeps = createTraceDeps();
-    const { service, injector, transcription, settings } = createDictationService({ traces: traceDeps.traces });
-    settings.get.mockReturnValue({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm", groqApiKey: "groq-key" });
-    const formatter = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm", groqApiKey: "groq-key" }));
-    Object.assign(transcription, { formatTranscriptDetailed: formatter.formatTranscriptDetailed.bind(formatter) });
-    transcription.transcribe.mockResolvedValue({ rawText: "please send the 2 reports today", formattedText: "please send the 2 reports today", language: "en" });
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ message: { content: "Please send the reports today." } }],
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const traceDeps = createTraceDeps();
+      const { service, injector, transcription, settings } = createDictationService({ traces: traceDeps.traces });
+      settings.get.mockReturnValue({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm", groqApiKey: "groq-key" });
+      const formatter = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm", groqApiKey: "groq-key" }));
+      Object.assign(transcription, { formatTranscriptDetailed: formatter.formatTranscriptDetailed.bind(formatter) });
+      transcription.transcribe.mockResolvedValue({ rawText: "um please send the 2 reports today", formattedText: "um please send the 2 reports today", language: "en" });
 
-    service.beginHotkeySession();
-    await Promise.resolve();
-    const sessionId = (service.getState() as { sessionId: string }).sessionId;
-    service.reportRecorderStarted(sessionId);
-    service.endHotkeySession();
-    await service.submitAudioClip({
-      sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
-    });
-    await Promise.resolve();
+      service.beginHotkeySession();
+      await Promise.resolve();
+      const sessionId = (service.getState() as { sessionId: string }).sessionId;
+      service.reportRecorderStarted(sessionId);
+      service.endHotkeySession();
+      await service.submitAudioClip({
+        sessionId,
+        clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      });
+      await Promise.resolve();
 
-    expect(injector.inject).toHaveBeenCalledWith("Please send the 2 reports today.", expect.anything(), expect.anything());
-    expect(service.getState()).toMatchObject({
-      status: "completed",
-      message: "Inserted. Formatting did not apply. Inserted the unformatted text.",
-    });
-    expect(traceDeps.getTrace()).toMatchObject({
-      stages: { formatterUsed: "none", formatterStatus: "rejected", formatterStatusReason: "The formatter changed a number or a negation." },
-    });
+      expect(injector.inject).toHaveBeenCalledWith("Please send the 2 reports today.", expect.anything(), expect.anything());
+      expect(service.getState()).toMatchObject({
+        status: "completed",
+        message: "Inserted. Formatting did not apply. Inserted the unformatted text.",
+      });
+      expect(traceDeps.getTrace()).toMatchObject({
+        stages: { formatterUsed: "guard-fallback", formatterStatus: "rejected", formatterStatusReason: "The formatter changed a number or a negation." },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("says formatting applied only in part when some paragraphs kept formatter output", async () => {
@@ -1535,32 +1534,44 @@ describe("DictationService", () => {
   });
 
   it("warns when formatting is skipped because the formatter has no API key", async () => {
-    const { service, transcription, settings } = createDictationService();
-    settings.get.mockReturnValue({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm" });
-    const formatter = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm" }));
-    Object.assign(transcription, { formatTranscriptDetailed: formatter.formatTranscriptDetailed.bind(formatter) });
-    transcription.transcribe.mockResolvedValue({ rawText: "please send the report today", formattedText: "please send the report today", language: "en" });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { service, transcription, settings } = createDictationService();
+      settings.get.mockReturnValue({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm" });
+      const formatter = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm" }));
+      Object.assign(transcription, { formatTranscriptDetailed: formatter.formatTranscriptDetailed.bind(formatter) });
+      transcription.transcribe.mockResolvedValue({ rawText: "please send the report today", formattedText: "please send the report today", language: "en" });
 
-    await submitHelloWorld(service);
+      await submitHelloWorld(service);
 
-    expect(groqCreate).not.toHaveBeenCalled();
-    expect(service.getState()).toMatchObject({
-      status: "completed",
-      message: "Inserted. Formatting did not apply. Inserted the unformatted text.",
-    });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(service.getState()).toMatchObject({
+        status: "completed",
+        message: "Inserted. Formatting did not apply. Inserted the unformatted text.",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("does not warn when formatting is skipped for a transcript too short to format", async () => {
-    const { service, transcription, settings } = createDictationService();
-    settings.get.mockReturnValue({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm", groqApiKey: "groq-key" });
-    const formatter = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm", groqApiKey: "groq-key" }));
-    Object.assign(transcription, { formatTranscriptDetailed: formatter.formatTranscriptDetailed.bind(formatter) });
-    transcription.transcribe.mockResolvedValue({ rawText: "hello there", formattedText: "hello there", language: "en" });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { service, transcription, settings } = createDictationService();
+      settings.get.mockReturnValue({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm", groqApiKey: "groq-key" });
+      const formatter = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, formattingProvider: "groq-llm", groqApiKey: "groq-key" }));
+      Object.assign(transcription, { formatTranscriptDetailed: formatter.formatTranscriptDetailed.bind(formatter) });
+      transcription.transcribe.mockResolvedValue({ rawText: "hello there", formattedText: "hello there", language: "en" });
 
-    await submitHelloWorld(service);
+      await submitHelloWorld(service);
 
-    expect(groqCreate).not.toHaveBeenCalled();
-    expect(service.getState()).toMatchObject({ status: "completed", message: "Inserted." });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(service.getState()).toMatchObject({ status: "completed", message: "Inserted." });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("saves no-speech hallucinations when quality retries are exhausted", async () => {

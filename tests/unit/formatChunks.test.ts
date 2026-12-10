@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { splitForFormatting } from "@main/text/formatChunks";
+
+function makeSentence(words: number, prefix = "word", ending = "."): string {
+  return `${Array.from({ length: words }, (_, index) => `${prefix}${index + 1}`).join(" ")}${ending}`;
+}
+
+describe("splitForFormatting", () => {
+  it("returns a single chunk when word count is under 60", () => {
+    const shortText = `${makeSentence(25, "alpha")} ${makeSentence(25, "beta")}`;
+    expect(splitForFormatting(shortText)).toEqual([shortText]);
+  });
+
+  it("never splits transcripts containing enumeration cues", () => {
+    const first = `First, ${makeSentence(30, "alpha")}`;
+    const second = `Second, ${makeSentence(35, "beta")}`;
+    const listed = `${first} ${second}`;
+    expect(splitForFormatting(listed)).toEqual([listed]);
+
+    const numbered = `Here is the plan. Number 1 ${makeSentence(30, "alpha")} Number 2 ${makeSentence(35, "beta")}`;
+    expect(splitForFormatting(numbered)).toEqual([numbered]);
+
+    const bulleted = `Shopping list bullet point ${makeSentence(30, "alpha")} Bullet point ${makeSentence(35, "beta")}`;
+    expect(splitForFormatting(bulleted)).toEqual([bulleted]);
+
+    const pointed = `Point one ${makeSentence(30, "alpha")} Point two ${makeSentence(35, "beta")}`;
+    expect(splitForFormatting(pointed)).toEqual([pointed]);
+  });
+
+  it("returns a single chunk when there is no sentence boundary", () => {
+    const singleRunOn = Array.from({ length: 75 }, (_, index) => `token${index + 1}`).join(" ");
+    expect(splitForFormatting(singleRunOn)).toEqual([singleRunOn]);
+  });
+
+  it("avoids splitting on common abbreviations", () => {
+    const first = `Dr. Smith met Mr. Patel and Mrs. Rao vs. Ms. Lee at St. Jude and Prof. Kumar ${makeSentence(30, "item")}`;
+    const second = makeSentence(40, "next");
+    const text = `${first} ${second}`;
+    const chunks = splitForFormatting(text);
+
+    expect(chunks).toHaveLength(2);
+    expect(chunks[0]).toBe(first);
+    expect(chunks[1]).toBe(second);
+  });
+
+  it("supports question marks, exclamation marks, and Devanagari danda sentence boundaries", () => {
+    const s1 = makeSentence(36, "question", "?");
+    const s2 = makeSentence(36, "exclaim", "!");
+    const s3 = makeSentence(36, "hindi", "।");
+    const s4 = makeSentence(36, "final", ".");
+    const chunks = splitForFormatting(`${s1} ${s2} ${s3} ${s4}`);
+
+    expect(chunks).toEqual([s1, s2, s3, s4]);
+  });
+
+  it("caps output at 4 chunks and merges remaining sentences into the 4th chunk", () => {
+    const sentences = Array.from({ length: 8 }, (_, index) => makeSentence(20, `s${index + 1}`));
+    const chunks = splitForFormatting(sentences.join(" "));
+
+    expect(chunks).toHaveLength(4);
+    expect(chunks.join(" ")).toBe(sentences.join(" "));
+
+    const manySentences = Array.from({ length: 12 }, (_, index) => makeSentence(20, `m${index + 1}`));
+    const capped = splitForFormatting(manySentences.join(" "));
+
+    expect(capped).toHaveLength(4);
+    expect(capped.join(" ")).toBe(manySentences.join(" "));
+  });
+});
