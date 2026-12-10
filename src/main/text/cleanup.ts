@@ -372,31 +372,38 @@ function isQuestionSentence(sentence: string): boolean {
 }
 
 // Ends an unterminated final sentence with "?" when it is a question, otherwise ".".
-function addFinalPunctuation(text: string): string {
+// Casual and developer presets skip adding a trailing period on single non-question sentences.
+function addFinalPunctuation(text: string, stylePreset?: Settings["stylePreset"]): string {
   // Strip a dangling list comma/semicolon so it becomes a period, not "press,.".
   const trimmed = text.trimEnd().replace(/[,;]+$/, "");
   if (!trimmed || /[.?!:…]$/.test(trimmed)) return trimmed;
   // Titles, "St." (Saint) and "vs." sit mid-sentence; suffixes like "Jr." can end one.
-  const sentence = trimmed
+  const sentences = trimmed
     .replace(/\b(Mr|Mrs|Ms|Dr|Prof|St|vs)\.(?=\s)/gi, "$1")
-    .split(/(?<=[.?!…])\s+/).pop() ?? trimmed;
-  return `${trimmed}${isQuestionSentence(sentence) ? "?" : "."}`;
+    .split(/(?<=[.?!…])\s+/);
+  const sentence = sentences.pop() ?? trimmed;
+  if (isQuestionSentence(sentence)) return `${trimmed}?`;
+  const isSingleSentence = sentences.length === 0;
+  if (isSingleSentence && (stylePreset === "casual" || stylePreset === "developer")) {
+    return trimmed;
+  }
+  return `${trimmed}.`;
 }
 
-function ensureLinePunctuation(text: string): string {
+function ensureLinePunctuation(text: string, stylePreset?: Settings["stylePreset"]): string {
   const trimmed = text.trimEnd().replace(/[,;]+$/, "");
   if (!trimmed || isListLine(trimmed)) {
     return trimmed;
   }
 
-  return addFinalPunctuation(trimmed);
+  return addFinalPunctuation(trimmed, stylePreset);
 }
 
 function formatPlainParagraph(text: string, settings: Settings): string {
   const normalized = normalizeWhitespace(text);
   const capitalized = capitalizeSentences(normalized);
   const punctuated = settings.smartPunctuation ? applySmartPunctuation(capitalized) : capitalized;
-  return ensureLinePunctuation(punctuated);
+  return ensureLinePunctuation(punctuated, settings.stylePreset);
 }
 
 function formatLineBlock(text: string, settings: Settings): string {
@@ -406,7 +413,7 @@ function formatLineBlock(text: string, settings: Settings): string {
     .filter((line, index, lines) => line.length > 0 || (index > 0 && index < lines.length - 1))
     .map(line => (line ? capitalizeLine(capitalizeSaint(line)) : line))
     .map(line => (settings.smartPunctuation ? applySmartPunctuation(line) : line))
-    .map(line => (line ? ensureLinePunctuation(line) : line));
+    .map(line => (line ? ensureLinePunctuation(line, settings.stylePreset) : line));
 
   return lines.join("\n");
 }
@@ -629,7 +636,7 @@ export function cleanupText({ rawText, settings, trace, skipCorrections = false,
   const capitalized = capitalizeSentences(numbered);
   const punctuated = settings.smartPunctuation ? applySmartPunctuation(capitalized) : capitalized;
 
-  return applySpokenLayout(normalizeWhitespace(addFinalPunctuation(punctuated)), settings);
+  return applySpokenLayout(normalizeWhitespace(addFinalPunctuation(punctuated, settings.stylePreset)), settings);
 }
 
 // Deterministic formatting without requiring full Settings — used as LLM fallback.

@@ -34,7 +34,8 @@ import { resolveSessionModels } from "@shared/modelList";
 import { IpcChannel } from "@shared/ipc";
 import { trimSilence, isValidClip } from "./audio/vad";
 import { evaluateSpeechGate } from "./audio/speechGate";
-import { AppDetector, type AppContextResult } from "./context/appDetector";
+import { AppDetector, bundleIdToContext, resolveStylePreset, type AppContextResult } from "./context/appDetector";
+import { extractContextTerms } from "./context/contextTerms";
 import { TextInjector } from "./injection";
 import { cancelPendingClipboardRestore, settlePendingCaretMove } from "./injection/clipboard";
 import { nativeBridge } from "./nativeBridge";
@@ -53,7 +54,7 @@ import { mergeDictationTracePatch } from "./dictationTraceSnapshot";
 import { FORMATTER_KEY_REJECTED_REASON, liveFormattingTimeoutMs, NO_API_KEY_REASON, NO_PROVIDER_REASON } from "./providers/formatting-constants";
 import { formatBuildIdentifier } from "@shared/buildIdentifier";
 import { evaluateInsertionAcceptance } from "@shared/insertionAcceptance";
-import { resolveProfileLanguage } from "@main/providers/language";
+import { HINGLISH_PRIOR_TERMS, resolveProfileLanguage } from "@main/providers/language";
 import { createRecoveryEntry, type RecoveryEntry, type RecoveryState, type RecoveryErrorClass, type RecoveryInsertionPreparation, type RecoveryInsertionTerminalOutcome, type RecoveryTextReferences } from "@shared/recovery";
 import type { RecoveryJournalStore } from "./store/recoveryJournal";
 import type { EncryptedRecoveryAudioStore } from "./audio/recoveryAudio";
@@ -478,14 +479,28 @@ export class DictationService {
     try {
       const appProfile = resolveAppProfile(settings.appProfiles ?? [], this.activeTarget?.appBundleId ?? null);
       const language = resolveProfileLanguage(appProfile?.language, settings.language);
+      const contextAware = appProfile?.contextAwarenessEnabled ?? settings.contextAwarenessEnabled;
+      const effectiveStyle = resolveStylePreset(
+        { stylePreset: settings.stylePreset, contextAwarenessEnabled: contextAware },
+        this.activeTarget?.context ?? "default",
+        this.activeTarget?.appBundleId ?? null,
+        appProfile?.stylePreset,
+      );
+      const effectiveSettings = effectiveStyle === settings.stylePreset ? settings : { ...settings, stylePreset: effectiveStyle };
       const sttStartedAt = Date.now();
       const transcriptionDeadlineAt = sttStartedAt + transcriptionTimeoutMs;
       const qualityClip = preGainClip(payload.clip);
-      const hintTerms = buildVocabularyTerms(settings);
+      const baseDictTerms = buildVocabularyTerms(settings);
+      const contextTerms = contextAware ? extractContextTerms(this.activeTargetValue, baseDictTerms) : [];
+      const hintTerms = [
+        ...buildVocabularyTerms(settings, contextTerms),
+        ...(language === "hinglish" ? HINGLISH_PRIOR_TERMS : []),
+      ];
       const transcription = await this.transcription.transcribe(payload.clip, {
         sessionSettings: snapshot,
         speechContext: { trimmedDurationSeconds: validationClip.durationSeconds, speechGatePassed: speechGate.decision === "speech" },
         languageOverride: language,
+        ...(contextTerms.length > 0 ? { contextTerms } : {}),
         ...(appProfile?.transcriptionProvider ? { providerOverride: appProfile.transcriptionProvider } : {}),
           retryClip: validationClip,
           deadlineAt: transcriptionDeadlineAt,
@@ -540,7 +555,7 @@ export class DictationService {
         const correctedText = applyDictionary(stripSoundTags(transcription.rawText), settings, cleanupTrace);
         if (!this.isCurrentSession(payload.sessionId) || operationSignal?.aborted) return;
         const rawForCleanup = settings.cleanupEnabled ? removeSpeechNoise(correctedText) : correctedText;
-        const cleanedText = cleanupText({ rawText: rawForCleanup, settings, trace: cleanupTrace, skipCorrections: true, appProfileId: appProfile?.id, placeholderResolver: await snippetPlaceholderResolver(settings, rawForCleanup, appProfile?.id) });
+        const cleanedText = cleanupText({ rawText: rawForCleanup, settings: effectiveSettings, trace: cleanupTrace, skipCorrections: true, appProfileId: appProfile?.id, placeholderResolver: await snippetPlaceholderResolver(settings, rawForCleanup, appProfile?.id) });
         void this.patchTrace(payload.sessionId, { formatDoneAt: new Date().toISOString() });
         void this.patchTrace(payload.sessionId, {
           stages: {
@@ -596,7 +611,7 @@ export class DictationService {
         await this.transitionRecovery(payload.sessionId, "formatting", { text: { cleanedText: correctedText }, signal: operationSignal });
         const formattingStartedAt = Date.now();
         if (!electron.app.isPackaged && process.env.VAANI_DEV_FORCE_FORMAT_TIMEOUT === "1") throw new TranscriptionDeadlineExceededError();
-        formatTrace = await this.formatTranscriptWithTrace(correctedText, operationSignal, Date.now() + liveFormattingTimeoutMs(snapshot?.formattingProvider), snapshot, language);
+        formatTrace = await this.formatTranscriptWithTrace(correctedText, operationSignal, Date.now() + liveFormattingTimeoutMs(snapshot?.formattingProvider), snapshot, language, effectiveStyle);
         if (!this.isCurrentSession(payload.sessionId) || operationSignal?.aborted) return;
         formattedText = formatTrace.text;
         void this.patchTrace(payload.sessionId, { formattingLatencyMs: Date.now() - formattingStartedAt });
@@ -617,7 +632,7 @@ export class DictationService {
 
       if (!this.isCurrentSession(payload.sessionId) || operationSignal?.aborted) return;
       const formatNotice = formatNoticeFor(formatTrace);
-      const cleanedText = cleanupText({ rawText: formattedText, settings, trace: cleanupTrace, skipCorrections: true, appProfileId: appProfile?.id, placeholderResolver: await snippetPlaceholderResolver(settings, formattedText, appProfile?.id) });
+      const cleanedText = cleanupText({ rawText: formattedText, settings: effectiveSettings, trace: cleanupTrace, skipCorrections: true, appProfileId: appProfile?.id, placeholderResolver: await snippetPlaceholderResolver(settings, formattedText, appProfile?.id) });
       void this.patchTrace(payload.sessionId, {
         formatDoneAt: new Date().toISOString(),
         stages: {
@@ -970,11 +985,20 @@ export class DictationService {
       if (!await this.transitionRecoveryEntry(entry, "formatting", {}, action.signal)) return false;
       const settings = restoreSessionSettings(entry.settingsSnapshot);
       const appProfile = resolveAppProfile(settings.appProfiles ?? [], entry.target.appBundleId);
+      const contextAware = appProfile?.contextAwarenessEnabled ?? settings.contextAwarenessEnabled;
+      const effectiveStyle = resolveStylePreset(
+        { stylePreset: settings.stylePreset, contextAwarenessEnabled: contextAware },
+        bundleIdToContext(entry.target.appBundleId),
+        entry.target.appBundleId,
+        appProfile?.stylePreset,
+      );
+      const effectiveSettings = effectiveStyle === settings.stylePreset ? settings : { ...settings, stylePreset: effectiveStyle };
+      const language = resolveProfileLanguage(appProfile?.language, settings.language);
       const cleanupTrace = { correctionsApplied: [] };
       const correctedText = applyDictionary(stripSoundTags(rawText), settings, cleanupTrace);
-      const formatted = await this.formatTranscriptWithTrace(correctedText, action.signal, Date.now() + REFORMAT_TIMEOUT_MS, entry.settingsSnapshot);
+      const formatted = await this.formatTranscriptWithTrace(correctedText, action.signal, Date.now() + REFORMAT_TIMEOUT_MS, entry.settingsSnapshot, language, effectiveStyle);
       if (action.signal.aborted) return false;
-      const cleanedText = cleanupText({ rawText: formatted.text, settings, trace: cleanupTrace, skipCorrections: true, appProfileId: appProfile?.id, placeholderResolver: await snippetPlaceholderResolver(settings, formatted.text, appProfile?.id) });
+      const cleanedText = cleanupText({ rawText: formatted.text, settings: effectiveSettings, trace: cleanupTrace, skipCorrections: true, appProfileId: appProfile?.id, placeholderResolver: await snippetPlaceholderResolver(settings, formatted.text, appProfile?.id) });
       const current = await this.recovery.getById(id);
       if (!current) return false;
       if (!await this.transitionRecoveryEntry(current, "text_ready", { text: { formattedText: formatted.text, cleanedText }, error: { class: "none" } }, action.signal)) return false;
@@ -2086,11 +2110,11 @@ export class DictationService {
     });
   }
 
-  private async formatTranscriptWithTrace(rawText: string, signal?: AbortSignal, deadlineAt?: number, sessionSettings?: SessionSettingsSnapshot, language?: string): Promise<FormatTranscriptTraceResult> {
+  private async formatTranscriptWithTrace(rawText: string, signal?: AbortSignal, deadlineAt?: number, sessionSettings?: SessionSettingsSnapshot, language?: string, stylePreset?: Settings["stylePreset"]): Promise<FormatTranscriptTraceResult> {
     if (this.transcription.formatTranscriptDetailed) {
-      return this.transcription.formatTranscriptDetailed(rawText, { signal, deadlineAt, sessionSettings, language });
+      return this.transcription.formatTranscriptDetailed(rawText, { signal, deadlineAt, sessionSettings, language, stylePreset });
     }
-    const text = await this.transcription.formatTranscript(rawText, { signal, deadlineAt, sessionSettings });
+    const text = await this.transcription.formatTranscript(rawText, { signal, deadlineAt, sessionSettings, language, stylePreset });
     return { text, formatterUsed: "none" };
   }
 

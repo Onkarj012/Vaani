@@ -12,6 +12,18 @@ Entry format:
 
 ---
 
+## 2026-12-10 — Style presets change layout and punctuation only, never words, because the content guard rejects rewording
+- rejected: letting style presets paraphrase, expand, or rewrite dictated words
+- why: `judgeFormatterReply` enforces word-for-word fidelity, so keeping style rules strictly to layout and punctuation avoids false guard rejections
+- source: T3 thread "Vaani speed, cleanup and accuracy"
+- status: active
+
+## 2026-12-10 — Context awareness (default off) sends at most 12 identifier-like terms from the focused field as STT hints and drives app-aware style selection; no window title
+- rejected: sending raw focused-field prose, window titles, emails, URLs, or secrets to STT/LLM providers, or enabling context awareness by default
+- why: extracting up to 12 filtered identifier, filename, and proper-noun terms from the last 2,000 characters and gating behind an opt-in setting improves accuracy while preserving privacy
+- source: T3 thread "Vaani speed, cleanup and accuracy"
+- status: active
+
 ## 2026-12-10 — Short transcripts (4–8 words) already capitalized and punctuated with no fillers, repeats, Title Case, or cues skip the LLM formatter
 - rejected: sending every 4–8 word transcript to the remote LLM formatter, or skipping unformatted lowercase/unpunctuated STT output
 - why: avoids a 150–400 ms remote cleanup round-trip on clean STT output while still letting the LLM fix missing capitalization, terminal punctuation, apostrophe-less contractions, standalone lowercase `i`, Title Case, fillers, repeats, and spoken cues

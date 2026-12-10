@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_SETTINGS } from "@shared/defaults";
+import { buildSpeechContextPrompt } from "@main/transcription";
 import {
+  HINGLISH_PRIOR,
   buildTranscriptionPrompt,
   isLanguageSupportedByProvider,
   normalizeDeepgramLanguage,
@@ -65,5 +68,19 @@ describe("transcription language helpers", () => {
     expect(resolveLanguageForProvider("mr", "deepgram")).toBeNull();
     expect(resolveLanguageForProvider("pa", "deepgram")).toBeNull();
     expect(resolveLanguageForProvider("en", "deepgram")).toBe("en");
+  });
+
+  it("includes HINGLISH_PRIOR in buildSpeechContextPrompt only when language is hinglish and speechGatePassed is true", () => {
+    const emptyDict = { ...DEFAULT_SETTINGS, customCorrections: [] };
+    const withDict = { ...DEFAULT_SETTINGS, customCorrections: [{ spoken: "bani", written: "Vaani" }] };
+
+    expect(buildSpeechContextPrompt(emptyDict, { trimmedDurationSeconds: 1.5, speechGatePassed: true }, "hinglish")).toBe(HINGLISH_PRIOR);
+    expect(buildSpeechContextPrompt(withDict, { trimmedDurationSeconds: 1.5, speechGatePassed: true }, "hinglish", ["useEffect"])).toBe(
+      `${HINGLISH_PRIOR} Vaani, useEffect`,
+    );
+
+    expect(buildSpeechContextPrompt(withDict, { trimmedDurationSeconds: 1.5, speechGatePassed: false }, "hinglish")).toBeUndefined();
+    expect(buildSpeechContextPrompt(emptyDict, { trimmedDurationSeconds: 1.5, speechGatePassed: true }, "en")).toBeUndefined();
+    expect(buildSpeechContextPrompt(withDict, { trimmedDurationSeconds: 1.5, speechGatePassed: true }, "hi")).toBe("Vaani");
   });
 });

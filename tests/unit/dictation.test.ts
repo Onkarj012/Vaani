@@ -16,6 +16,7 @@ import { createRecoveryEntry, type RecoveryEntry, type RecoveryEntrySeed, type R
 import { DictationService } from "./dictation.fixture";
 import { extractCorrectedInsertedText, selectRecoveryText } from "@main/dictation";
 import { detectDictionarySuggestions } from "@shared/dictionarySuggestions";
+import { type AppContextResult } from "@main/context/appDetector";
 import { nativeBridge } from "@main/nativeBridge";
 import { settlePendingCaretMove } from "@main/injection/clipboard";
 import type { InjectionOptions, InjectionTarget } from "@main/injection";
@@ -125,7 +126,7 @@ function createDictationService(deps: {
   };
 
   const appDetector = {
-    getContext: vi.fn(() => ({ appBundleId: "com.apple.TextEdit", appName: "TextEdit", context: "default" as const }))
+    getContext: vi.fn((): AppContextResult => ({ appBundleId: "com.apple.TextEdit", appName: "TextEdit", context: "default" }))
   };
 
   const service = new DictationService(
@@ -3144,5 +3145,68 @@ describe("recording length cap", () => {
     advanceWithFrames(service, 20_000);
     expect(recorder.stopRecording).toHaveBeenCalledWith(laterSessionId);
     expect(recorder.stopRecording).toHaveBeenCalledOnce();
+  });
+});
+
+describe("context awareness and style preset wiring", () => {
+  const SPEECH_CLIP: AudioClip = { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
+
+  it("omits contextTerms and keeps stylePreset plain when contextAwarenessEnabled is false", async () => {
+    const { service, settings, appDetector, transcription } = createDictationService();
+    settings.get.mockReturnValue({ ...DEFAULT_SETTINGS, contextAwarenessEnabled: false, stylePreset: "plain" });
+    appDetector.getContext.mockReturnValue({ appBundleId: "com.tinyspeck.slackmacgap", appName: "Slack", context: "casual" });
+    (nativeBridge as { getFocusedValue?: () => string | null }).getFocusedValue = vi.fn(() => "Check useEffect in CLAUDE.md with Priya");
+    transcription.transcribe.mockResolvedValue({ rawText: "sounds good", formattedText: "sounds good", language: "en" });
+
+    service.beginHotkeySession();
+    const sessionId = (service.getState() as { sessionId: string }).sessionId;
+    service.reportRecorderStarted(sessionId);
+    service.endHotkeySession();
+    await service.submitAudioClip({ sessionId, clip: SPEECH_CLIP });
+
+    const transcribeOpts = transcription.transcribe.mock.calls[0]?.[1];
+    expect(transcribeOpts?.contextTerms).toBeUndefined();
+    expect(transcription.formatTranscript).toHaveBeenCalledWith("sounds good", expect.objectContaining({ stylePreset: "plain" }));
+  });
+
+  it("extracts contextTerms for STT + echo detection and passes app-detected style to formatter and cleanup", async () => {
+    const { service, settings, appDetector, transcription, injector } = createDictationService();
+    settings.get.mockReturnValue({ ...DEFAULT_SETTINGS, contextAwarenessEnabled: true, stylePreset: "plain" });
+    appDetector.getContext.mockReturnValue({ appBundleId: "com.tinyspeck.slackmacgap", appName: "Slack", context: "casual" });
+    (nativeBridge as { getFocusedValue?: () => string | null }).getFocusedValue = vi.fn(() => "Check useEffect in CLAUDE.md with Priya");
+    transcription.transcribe.mockResolvedValue({ rawText: "sounds good", formattedText: "sounds good", language: "en" });
+
+    service.beginHotkeySession();
+    const sessionId = (service.getState() as { sessionId: string }).sessionId;
+    service.reportRecorderStarted(sessionId);
+    service.endHotkeySession();
+    await service.submitAudioClip({ sessionId, clip: SPEECH_CLIP });
+
+    expect(transcription.transcribe).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ contextTerms: ["useEffect", "CLAUDE.md", "Priya"] }),
+    );
+    expect(transcription.formatTranscript).toHaveBeenCalledWith("sounds good", expect.objectContaining({ stylePreset: "casual" }));
+    // Single casual sentence does not get a trailing period from cleanupText.
+    expect(injector.inject).toHaveBeenCalledWith("Sounds good", expect.anything(), expect.anything());
+  });
+
+  it("rejects echoed contextTerms on low-speech audio as vocabulary-hint-echo", async () => {
+    const { service, settings, appDetector, transcription, history } = createDictationService();
+    settings.get.mockReturnValue({ ...DEFAULT_SETTINGS, contextAwarenessEnabled: true, stylePreset: "plain" });
+    appDetector.getContext.mockReturnValue({ appBundleId: "com.t3tools.t3code", appName: "T3 Code", context: "developer" });
+    (nativeBridge as { getFocusedValue?: () => string | null }).getFocusedValue = vi.fn(() => "Check useEffect in CLAUDE.md with Priya");
+    transcription.transcribe.mockResolvedValue({ rawText: "useEffect Priya", formattedText: "useEffect Priya", language: "en" });
+
+    const lowSpeechClip: AudioClip = { pcmData: new Array(16_000).fill(0.01), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.001, 0.001] };
+    service.beginHotkeySession();
+    const sessionId = (service.getState() as { sessionId: string }).sessionId;
+    service.reportRecorderStarted(sessionId);
+    service.endHotkeySession();
+    await service.submitAudioClip({ sessionId, clip: lowSpeechClip });
+
+    const transcribeOpts = transcription.transcribe.mock.calls[0]?.[1];
+    expect(transcribeOpts?.rejectResult?.({ rawText: "useEffect Priya", formattedText: "useEffect Priya", language: "en" })).toBe(true);
+    expect(history.append).toHaveBeenCalledWith(expect.objectContaining({ rawText: "useEffect Priya", injectionStatus: "saved" }));
   });
 });

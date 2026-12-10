@@ -19,12 +19,21 @@ export const DeepgramSttProvider: TranscriptionProvider = {
 
     const wavBuffer = createWavBuffer(clip);
     const model = options.model || "nova-3";
-    let url = `https://api.deepgram.com/v1/listen?model=${model}`;
+    let url = `https://api.deepgram.com/v1/listen?model=${encodeURIComponent(model)}&smart_format=true`;
     const language = resolveLanguageForProvider(options.language, "deepgram", model);
     if (language) {
       url += `&language=${encodeURIComponent(language)}`;
     } else {
       url += "&detect_language=true";
+    }
+    if (model === "nova-3" && options.vocabularyHints && options.vocabularyHints.length > 0) {
+      const keyterms = options.vocabularyHints
+        .map((term) => term.trim())
+        .filter(Boolean)
+        .slice(0, 20);
+      for (const term of keyterms) {
+        url += `&keyterm=${encodeURIComponent(term)}`;
+      }
     }
 
     const response = await fetchWithTimeout(url, {

@@ -1,18 +1,21 @@
 // Synthetic latency and outcome benchmark for transcript cleanup formatting.
-// Usage: bun scripts/bench-cleanup.ts [--provider <groq-llm|openrouter|anthropic|openai-llm|mock>] [--model <id>] [--runs <N>]
+// Usage: bun scripts/bench-cleanup.ts [--provider <groq-llm|openrouter|anthropic|openai-llm|mock>] [--model <id>] [--runs <N>] [--style <plain|developer|casual|formal|email>] [--show-styles]
 
 import { DEFAULT_SETTINGS } from "@shared/defaults";
 import { defaultModelFor } from "@shared/modelList";
 import type { Settings } from "@shared/types";
 import { waitWithAbort } from "@main/cancellation";
 import { getProviderRegistry } from "@main/providers";
-import { ALREADY_CLEAN_REASON, FORMATTED_REASON, liveFormattingTimeoutMs } from "@main/providers/formatting-constants";
+import { ALREADY_CLEAN_REASON, FORMATTED_REASON, liveFormattingTimeoutMs, styleRule } from "@main/providers/formatting-constants";
 import { formatterResult, type FormattingProvider } from "@main/providers/types";
 import { cleanupText, removeSpeechNoise } from "@main/text/cleanup";
 import { TranscriptionDeadlineExceededError, TranscriptionService } from "@main/transcription";
 
 type Bucket = "short" | "medium" | "long";
 type ProviderChoice = "groq-llm" | "openrouter" | "anthropic" | "openai-llm" | "mock";
+type StyleChoice = Settings["stylePreset"];
+
+const STYLE_CHOICES: readonly StyleChoice[] = ["plain", "developer", "casual", "formal", "email"];
 
 interface BenchmarkFixture {
   id: string;
@@ -113,10 +116,18 @@ const FIXTURES: readonly BenchmarkFixture[] = [
   },
 ];
 
-function parseCliArgs(argv: readonly string[]): { provider: ProviderChoice | null; model?: string; runs: number } {
+function parseCliArgs(argv: readonly string[]): {
+  provider: ProviderChoice | null;
+  model?: string;
+  runs: number;
+  style: StyleChoice;
+  showStyles: boolean;
+} {
   let provider: ProviderChoice | null = null;
   let model: string | undefined;
   let runs = 3;
+  let style: StyleChoice = "plain";
+  let showStyles = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -134,13 +145,23 @@ function parseCliArgs(argv: readonly string[]): { provider: ProviderChoice | nul
         throw new Error(`Invalid --runs value "${argv[i]}". Must be a positive integer.`);
       }
       runs = parsed;
+    } else if (arg === "--style" && argv[i + 1]) {
+      const value = argv[++i] as StyleChoice;
+      if (!STYLE_CHOICES.includes(value)) {
+        throw new Error(`Unsupported style "${value}". Expected ${STYLE_CHOICES.join(" | ")}.`);
+      }
+      style = value;
+    } else if (arg === "--show-styles") {
+      showStyles = true;
     } else if (arg === "--help" || arg === "-h") {
-      console.log("Usage: bun scripts/bench-cleanup.ts [--provider <groq-llm|openrouter|anthropic|openai-llm|mock>] [--model <id>] [--runs <N>]");
+      console.log(
+        "Usage: bun scripts/bench-cleanup.ts [--provider <groq-llm|openrouter|anthropic|openai-llm|mock>] [--model <id>] [--runs <N>] [--style <plain|developer|casual|formal|email>] [--show-styles]",
+      );
       process.exit(0);
     }
   }
 
-  return { provider, model, runs };
+  return { provider, model, runs, style, showStyles };
 }
 
 function resolveProviderAndKey(requested: ProviderChoice | null): { provider: ProviderChoice; apiKey: string } {
@@ -152,6 +173,53 @@ function resolveProviderAndKey(requested: ProviderChoice | null): { provider: Pr
     throw new Error(`Missing environment variable ${envVar} for provider "${requested}".`);
   }
   return { provider: requested, apiKey };
+}
+
+function detectMockStyleFromPrompt(systemPrompt: string | undefined): StyleChoice {
+  if (!systemPrompt) return "plain";
+  for (const style of STYLE_CHOICES) {
+    const rule = styleRule(style);
+    if (rule && systemPrompt.includes(rule)) return style;
+  }
+  return "plain";
+}
+
+function applyMockStyleFormatting(text: string, style: StyleChoice, baseSettings: Settings): string {
+  const settings: Settings = { ...baseSettings, stylePreset: style };
+  if (style === "email") {
+    const shaped = text
+      .replace(/^(hi|hello|dear)\s+([a-z]+)[,\s]+/i, (_m, greeting: string, name: string) =>
+        `${greeting[0]!.toUpperCase()}${greeting.slice(1).toLowerCase()} ${name[0]!.toUpperCase()}${name.slice(1)},\n\n`,
+      )
+      .replace(/[,\s]+(thanks|thank you|best|regards)[,\s]+([a-z]+)[.!]?$/i, (_m, signoff: string, name: string) =>
+        `.\n\n${signoff[0]!.toUpperCase()}${signoff.slice(1).toLowerCase()},\n${name[0]!.toUpperCase()}${name.slice(1)}`,
+      )
+      .replace(/[,\s]+(thanks|thank you|best|regards)[.!]?$/i, (_m, signoff: string) =>
+        `.\n\n${signoff[0]!.toUpperCase()}${signoff.slice(1).toLowerCase()},`,
+      );
+    return shaped
+      .split(/\n{2,}/)
+      .map((para, idx, all) => {
+        if (idx === 0 && /^(Hi|Hello|Hey|Dear)\s+\S+,$/.test(para.trim())) return para.trim();
+        if (idx === all.length - 1 && /^(Thanks|Thank you|Best|Regards),/.test(para.trim())) {
+          return para
+            .split("\n")
+            .map((line) => line.trim())
+            .join("\n");
+        }
+        return cleanupText({ rawText: para, settings: { ...settings, stylePreset: "plain" } });
+      })
+      .join("\n\n");
+  }
+  if (style === "formal") {
+    const cleaned = cleanupText({ rawText: text, settings });
+    return cleaned.replace(/!/g, ".");
+  }
+  if (style === "developer") {
+    // Keep lowercase commands and identifiers intact while removing speech noise.
+    return cleanupText({ rawText: text, settings }).replace(/^([A-Z])(?=[a-z]+(?:[A-Z]|\s+(?:status|checkout|push|pull|commit|install|test)))/, (m) => m.toLowerCase());
+  }
+  return cleanupText({ rawText: text, settings });
 }
 
 function createMockFormattingProvider(): FormattingProvider {
@@ -166,8 +234,9 @@ function createMockFormattingProvider(): FormattingProvider {
       const words = trimmed ? trimmed.split(/\s+/).length : 0;
       const simulatedMs = 120 + words * 6;
       await waitWithAbort(simulatedMs, options.signal);
+      const style = detectMockStyleFromPrompt(options.systemPrompt);
       const cleanedNoise = removeSpeechNoise(trimmed);
-      const formatted = cleanupText({ rawText: cleanedNoise, settings: mockSettings });
+      const formatted = applyMockStyleFormatting(cleanedNoise, style, mockSettings);
       return formatterResult("ran", formatted, FORMATTED_REASON);
     },
     async isAvailable() {
@@ -218,9 +287,11 @@ async function runServiceBench(
   model: string,
   apiKey: string,
   runs: number,
+  style: StyleChoice,
 ): Promise<Record<Bucket, SampleOutcome[]>> {
   const settings: Settings = {
     ...DEFAULT_SETTINGS,
+    stylePreset: style,
     formattingProvider: provider,
     formattingModel: model,
     providerApiKeys: provider === "mock" ? [] : [{ providerId: provider, key: apiKey }],
@@ -237,6 +308,7 @@ async function runServiceBench(
         const result = await service.formatTranscriptDetailed(fixture.text, {
           deadlineAt: Date.now() + timeoutMs,
           language: "en",
+          stylePreset: style,
         });
         const latencyMs = performance.now() - startedAt;
         const status = result.formatterStatus === "ran"
@@ -285,21 +357,88 @@ async function runMockBaselineSequential(mockProvider: FormattingProvider, runs:
   return byBucket;
 }
 
+const STYLE_DEMO_SAMPLES: ReadonlyArray<{ label: string; text: string }> = [
+  {
+    label: "Developer command + identifier",
+    text: "um check useEffect and run git status in transcription.ts",
+  },
+  {
+    label: "Casual short message",
+    text: "hey um sounds good see you at five",
+  },
+  {
+    label: "Casual question",
+    text: "how is the build looking",
+  },
+  {
+    label: "Email with greeting and sign-off",
+    text: "hi priya uh thanks for reviewing the PR yesterday I will merge it after lunch thanks onkar",
+  },
+  {
+    label: "Formal notice with exclamation",
+    text: "um please send the final report by Friday! we appreciate your help!",
+  },
+];
+
+async function runShowStyles(provider: ProviderChoice, model: string, apiKey: string): Promise<void> {
+  if (provider === "mock") {
+    getProviderRegistry().registerFormatting(createMockFormattingProvider());
+  }
+
+  console.log("=== Resolved Style Prompt Rules ===");
+  for (const style of STYLE_CHOICES) {
+    const rule = styleRule(style);
+    console.log(`- ${style}: ${rule ?? "(none — default prompt unchanged)"}`);
+  }
+
+  console.log(`\n=== Side-by-Side Layout Formatting (${provider} / ${model}) ===`);
+  const timeoutMs = provider === "mock" ? 5_000 : liveFormattingTimeoutMs(provider);
+
+  for (const sample of STYLE_DEMO_SAMPLES) {
+    console.log(`\n[${sample.label}]`);
+    console.log(`  raw      : ${JSON.stringify(sample.text)}`);
+    for (const style of STYLE_CHOICES) {
+      const settings: Settings = {
+        ...DEFAULT_SETTINGS,
+        stylePreset: style,
+        formattingProvider: provider,
+        formattingModel: model,
+        providerApiKeys: provider === "mock" ? [] : [{ providerId: provider, key: apiKey }],
+        groqApiKey: provider === "groq-llm" ? apiKey : "",
+      };
+      const service = new TranscriptionService(() => settings);
+      const trace = await service.formatTranscriptDetailed(sample.text, {
+        deadlineAt: Date.now() + timeoutMs,
+        language: "en",
+        stylePreset: style,
+      });
+      const finalOutput = cleanupText({ rawText: trace.text, settings, skipCorrections: true });
+      const formattedDisplay = JSON.stringify(finalOutput);
+      console.log(`  ${style.padEnd(9)}: ${formattedDisplay} (${trace.formatterUsed}/${trace.formatterStatus ?? "none"})`);
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const cli = parseCliArgs(process.argv.slice(2));
   const { provider, apiKey } = resolveProviderAndKey(cli.provider);
   const model = cli.model ?? (provider === "mock" ? "mock-fast" : defaultModelFor("cleanup", provider));
 
+  if (cli.showStyles) {
+    await runShowStyles(provider, model, apiKey);
+    return;
+  }
+
   if (provider === "mock") {
     const mockProvider = createMockFormattingProvider();
     getProviderRegistry().registerFormatting(mockProvider);
-    console.log(`Running cleanup benchmark: provider=mock, model=${model}, runs=${cli.runs} (simulated 120ms TTFT + 6ms/word)`);
+    console.log(`Running cleanup benchmark: provider=mock, model=${model}, style=${cli.style}, runs=${cli.runs} (simulated 120ms TTFT + 6ms/word)`);
 
     const baseline = await runMockBaselineSequential(mockProvider, cli.runs);
-    const pr2 = await runServiceBench("mock", model, apiKey, cli.runs);
+    const pr2 = await runServiceBench("mock", model, apiKey, cli.runs, cli.style);
 
     formatTable("Before (Sequential Unchunked, No Smart-Skip)", baseline);
-    formatTable("After PR 2 (Parallel Chunks + Smart-Skip)", pr2);
+    formatTable(`After PR 2+3 (Parallel Chunks + Smart-Skip, style=${cli.style})`, pr2);
 
     const beforeLongP50 = percentile(baseline.long.map((s) => s.latencyMs), 50);
     const afterLongP50 = percentile(pr2.long.map((s) => s.latencyMs), 50);
@@ -310,9 +449,9 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.log(`Running cleanup benchmark: provider=${provider}, model=${model}, runs=${cli.runs}`);
-  const results = await runServiceBench(provider, model, apiKey, cli.runs);
-  formatTable(`PR 2 Cleanup (${provider} / ${model})`, results);
+  console.log(`Running cleanup benchmark: provider=${provider}, model=${model}, style=${cli.style}, runs=${cli.runs}`);
+  const results = await runServiceBench(provider, model, apiKey, cli.runs, cli.style);
+  formatTable(`Cleanup (${provider} / ${model}, style=${cli.style})`, results);
 }
 
 main().catch((err) => {

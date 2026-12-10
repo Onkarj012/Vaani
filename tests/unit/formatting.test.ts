@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "@shared/defaults";
+import {
+  buildFormattingPrompt,
+  FORMATTING_PROMPT,
+  STRICT_FORMATTING_PROMPT,
+  styleRule,
+} from "@main/providers/formatting-constants";
+import { cleanupText } from "@main/text/cleanup";
 import { TranscriptionService } from "@main/transcription";
 
 function jsonFetchResponse(content: string): Response {
@@ -121,5 +128,55 @@ describe("formatTranscript", () => {
 
     expect(result).toBe(rawText);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps plain formatting prompt identical to baseline and appends style rules for non-plain presets", () => {
+    const plainPrompt = buildFormattingPrompt({ text: "hello world", fillerWords: ["um"], stylePreset: "plain" });
+    const unsetPrompt = buildFormattingPrompt({ text: "hello world", fillerWords: ["um"] });
+    expect(plainPrompt).toBe(`${FORMATTING_PROMPT}\n\nFiller words you may delete wherever they occur: um.`);
+    expect(unsetPrompt).toBe(plainPrompt);
+    expect(styleRule("plain")).toBeNull();
+    expect(styleRule(undefined)).toBeNull();
+
+    for (const style of ["developer", "casual", "email", "formal"] as const) {
+      const rule = styleRule(style);
+      expect(rule).toBeTruthy();
+      const normal = buildFormattingPrompt({ text: "hello world", fillerWords: [], stylePreset: style });
+      const strict = buildFormattingPrompt({ text: "hello world", fillerWords: [], stylePreset: style, strict: true });
+      expect(normal).toBe(`${FORMATTING_PROMPT}\n\n${rule}`);
+      expect(strict).toBe(`${STRICT_FORMATTING_PROMPT}\n\n${rule}`);
+    }
+  });
+
+  it("does not smart-skip already-clean short transcripts when stylePreset is non-plain", async () => {
+    fetchMock.mockResolvedValueOnce(jsonFetchResponse("Please send the updated report."));
+    const service = new TranscriptionService(() => ({
+      ...DEFAULT_SETTINGS,
+      formattingProvider: "groq-llm",
+      groqApiKey: "test-key",
+    }));
+
+    const skippedPlain = await service.formatTranscriptDetailed("Please send the updated report.", { stylePreset: "plain" });
+    expect(skippedPlain.formatterStatus).toBe("skipped");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const formattedEmail = await service.formatTranscriptDetailed("Please send the updated report.", { stylePreset: "email" });
+    expect(formattedEmail.formatterStatus).toBe("ran");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("skips trailing period in cleanupText for single non-question sentences in casual and developer styles", () => {
+    expect(cleanupText({ rawText: "sounds good", settings: { ...DEFAULT_SETTINGS, stylePreset: "casual" } })).toBe("Sounds good");
+    expect(cleanupText({ rawText: "git status", settings: { ...DEFAULT_SETTINGS, stylePreset: "developer" } })).toBe("Git status");
+    // Questions keep "?".
+    expect(cleanupText({ rawText: "how are you", settings: { ...DEFAULT_SETTINGS, stylePreset: "casual" } })).toBe("How are you?");
+    expect(cleanupText({ rawText: "where is the config", settings: { ...DEFAULT_SETTINGS, stylePreset: "developer" } })).toBe("Where is the config?");
+    // Multi-sentence keeps trailing period.
+    expect(cleanupText({ rawText: "first sentence. second sentence", settings: { ...DEFAULT_SETTINGS, stylePreset: "casual" } })).toBe("First sentence. Second sentence.");
+    expect(cleanupText({ rawText: "first step. second step", settings: { ...DEFAULT_SETTINGS, stylePreset: "developer" } })).toBe("First step. Second step.");
+    // Plain, formal, and email keep trailing period on single sentences.
+    for (const style of ["plain", "formal", "email"] as const) {
+      expect(cleanupText({ rawText: "sounds good", settings: { ...DEFAULT_SETTINGS, stylePreset: style } })).toBe("Sounds good.");
+    }
   });
 });

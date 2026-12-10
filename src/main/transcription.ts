@@ -16,6 +16,7 @@ import { splitForFormatting } from "./text/formatChunks";
 import { isAlreadyClean } from "./text/formatSkip";
 import { warmOpenRouterConnection } from "./providers/openrouter/client";
 import { warmGroqConnection } from "./providers/groq/groqStt";
+import { HINGLISH_PRIOR } from "./providers/language";
 
 export const MAX_SINGLE_STT_CLIP_SECONDS = 30;
 const STT_CHUNK_OVERLAP_SECONDS = 2;
@@ -49,6 +50,8 @@ export interface FormattingOptions {
   sessionSettings?: SessionSettingsSnapshot;
   /** Dictation language after any app profile override. Picks the cleanup script rule. */
   language?: string;
+  /** Resolved style preset (profile, global, or app-aware). */
+  stylePreset?: Settings["stylePreset"];
 }
 
 export interface TranscribeOptions {
@@ -56,6 +59,7 @@ export interface TranscribeOptions {
   speechContext?: { trimmedDurationSeconds: number; speechGatePassed: boolean };
   languageOverride?: string;
   providerOverride?: string;
+  contextTerms?: string[];
   rejectResult?: (result: TranscriptionResult) => boolean;
   retryClip?: AudioClip;
   deadlineAt?: number;
@@ -177,14 +181,14 @@ export class TranscriptionService {
           settings.localWhisperModel !== this.settingsProvider().localWhisperModel) {
         throw new Error(`Restore local model "${settings.localWhisperModel}" to retry this session, or start a new dictation.`);
       }
-      const speechContextPrompt = buildSpeechContextPrompt(settings, options?.speechContext);
+      const language = options?.languageOverride ?? settings.language;
+      const speechContextPrompt = buildSpeechContextPrompt(settings, options?.speechContext, language, options?.contextTerms);
       // Hints go on every clip, short ones included. The Groq prompt still needs a passed speech gate.
-      const vocabularyHints = buildVocabularyTerms(settings);
+      const vocabularyHints = buildVocabularyTerms(settings, options?.contextTerms);
       const { chain, skipReasons } = await this.buildSttChain(settings, primaryId, registry);
       if (chain.length === 0) throw new Error(messageForEmptyChain(settings, primaryId));
 
       debug("transcription", `Chain: ${chain.map(c => c.id).join(" → ")}`);
-      const language = options?.languageOverride ?? settings.language;
       let lastError: Error = new Error("All transcription providers failed.");
       let lastRejectedResult: TranscriptionResult | null = null;
       const providerAttempts: ProviderAttemptTrace[] = [];
@@ -382,7 +386,8 @@ export class TranscriptionService {
       const apiKey = configuredApiKey ?? (this.credentials ? await this.resolveApiKey(this.settingsProvider(), llmId) : null);
       if (provider.requiresApiKey && !apiKey) return skippedFormat(fallback, NO_API_KEY_REASON);
       throwIfTranscriptionDeadlineExceeded(options?.deadlineAt, scope.signal);
-      const result = await this.formatTranscriptBlocks(rawText, provider, apiKey ?? "", settings, options?.language ?? settings.language, scope.signal, options?.deadlineAt);
+      const stylePreset = options?.stylePreset ?? settings.stylePreset ?? "plain";
+      const result = await this.formatTranscriptBlocks(rawText, provider, apiKey ?? "", settings, options?.language ?? settings.language, scope.signal, options?.deadlineAt, stylePreset);
       throwIfTranscriptionDeadlineExceeded(options?.deadlineAt, scope.signal);
       return result;
     } catch (error) {
@@ -402,12 +407,14 @@ export class TranscriptionService {
     language: string,
     signal: AbortSignal,
     deadlineAt?: number,
+    stylePreset: Settings["stylePreset"] = settings.stylePreset ?? "plain",
   ): Promise<FormatTranscriptTraceResult> {
     // Withdrawn sentences go first, so a "Scratch that." in its own paragraph still drops the sentence before it.
     const spoken = settings.cleanupEnabled ? dropScratchedSentences(rawText) : rawText;
     if (
       settings.cleanupEnabled
       && !settings.customPrompt?.trim()
+      && stylePreset === "plain"
       && !hasParagraphBreak(spoken)
       && isAlreadyClean(spoken, formatterDropWords(settings))
     ) {
@@ -417,11 +424,11 @@ export class TranscriptionService {
     if (!hasParagraphBreak(spoken)) {
       const chunks = splitForFormatting(spoken);
       if (chunks.length === 1) {
-        return this.formatTranscriptBlock(chunks[0]!, provider, apiKey, settings, language, signal, deadlineAt);
+        return this.formatTranscriptBlock(chunks[0]!, provider, apiKey, settings, language, signal, deadlineAt, stylePreset);
       }
       throwIfAborted(signal);
       const chunkResults = await Promise.all(
-        chunks.map((chunk) => this.formatTranscriptBlock(chunk, provider, apiKey, settings, language, signal, deadlineAt)),
+        chunks.map((chunk) => this.formatTranscriptBlock(chunk, provider, apiKey, settings, language, signal, deadlineAt, stylePreset)),
       );
       return aggregateFormatResults(joinFormattedChunks(chunkResults.map((result) => result.text)), chunkResults);
     }
@@ -444,7 +451,7 @@ export class TranscriptionService {
       throwIfAborted(signal);
       const chunks = splitForFormatting(text);
       const chunkResults = await Promise.all(
-        chunks.map((chunk) => this.formatTranscriptBlock(chunk, provider, apiKey, settings, language, signal, deadlineAt)),
+        chunks.map((chunk) => this.formatTranscriptBlock(chunk, provider, apiKey, settings, language, signal, deadlineAt, stylePreset)),
       );
       if (chunkResults.some((result) => result.formatterStatusReason === FORMATTER_KEY_REJECTED_REASON)) {
         keyRejected = true;
@@ -464,14 +471,15 @@ export class TranscriptionService {
     language: string,
     signal: AbortSignal,
     deadlineAt?: number,
+    stylePreset?: Settings["stylePreset"],
   ): Promise<FormatTranscriptTraceResult> {
     if (signal.aborted) throw new TranscriptionCancelledError();
     const fallback = fallbackText(rawText, settings);
     if (this.settingsProvider().offlineMode === "always-offline") return skippedFormat(fallback, OFFLINE_REASON);
     const fillerWords = formatterDropWords(settings);
     const literal = !settings.cleanupEnabled;
-    const systemPrompt = buildFormattingPrompt({ customPrompt: settings.customPrompt, literal, language, text: rawText, fillerWords });
-    const strictPrompt = buildFormattingPrompt({ strict: true, literal, language, text: rawText, fillerWords });
+    const systemPrompt = buildFormattingPrompt({ customPrompt: settings.customPrompt, literal, language, stylePreset, text: rawText, fillerWords });
+    const strictPrompt = buildFormattingPrompt({ strict: true, literal, language, stylePreset, text: rawText, fillerWords });
     const formatOptions = {
       apiKey,
       model: settings.formattingModel,
@@ -886,23 +894,53 @@ const MAX_SPEECH_CONTEXT_ITEMS = 24;
 export function buildSpeechContextPrompt(
   settings: Pick<Settings, "customCorrections">,
   speechContext?: { trimmedDurationSeconds: number; speechGatePassed: boolean },
+  language?: string,
+  contextTerms?: readonly string[],
 ): string | undefined {
   if (!speechContext?.speechGatePassed) return undefined;
-  return buildVocabularyTerms(settings).join(", ") || undefined;
+  const terms = buildVocabularyTerms(settings, contextTerms);
+  const hints = terms.join(", ");
+  if (language === "hinglish") {
+    if (!hints) return HINGLISH_PRIOR.slice(0, MAX_SPEECH_CONTEXT_CHARS);
+    const combined = `${HINGLISH_PRIOR} ${hints}`;
+    if (combined.length <= MAX_SPEECH_CONTEXT_CHARS) return combined;
+    const remaining = MAX_SPEECH_CONTEXT_CHARS - HINGLISH_PRIOR.length - 1;
+    if (remaining <= 0) return HINGLISH_PRIOR.slice(0, MAX_SPEECH_CONTEXT_CHARS);
+    const fitted: string[] = [];
+    let length = 0;
+    for (const term of terms) {
+      const nextLength = length === 0 ? term.length : length + ", ".length + term.length;
+      if (nextLength > remaining) break;
+      fitted.push(term);
+      length = nextLength;
+    }
+    return fitted.length > 0 ? `${HINGLISH_PRIOR} ${fitted.join(", ")}` : HINGLISH_PRIOR;
+  }
+  return hints || undefined;
 }
 
-// Enabled dictionary spellings, used as vocabulary hints on every clip, short ones included.
-export function buildVocabularyTerms(settings: Pick<Settings, "customCorrections">): string[] {
+// Enabled dictionary spellings (plus optional focused-field context terms), used as vocabulary hints on every clip.
+export function buildVocabularyTerms(
+  settings: Pick<Settings, "customCorrections">,
+  extraTerms?: readonly string[],
+): string[] {
   const terms: string[] = [];
   const seen = new Set<string>();
-  for (const correction of settings.customCorrections ?? []) {
-    if (correction.enabled === false) continue;
-    const term = normalizeSpeechContextTerm(correction.written);
-    if (!term) continue;
+  const pushTerm = (raw: string | undefined) => {
+    const term = normalizeSpeechContextTerm(raw);
+    if (!term) return;
     const key = term.toLowerCase();
-    if (seen.has(key)) continue;
+    if (seen.has(key)) return;
     seen.add(key);
     terms.push(term);
+  };
+
+  for (const correction of settings.customCorrections ?? []) {
+    if (correction.enabled === false) continue;
+    pushTerm(correction.written);
+  }
+  for (const extra of extraTerms ?? []) {
+    pushTerm(extra);
   }
 
   const capped: string[] = [];

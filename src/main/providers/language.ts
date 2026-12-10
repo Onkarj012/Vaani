@@ -4,6 +4,9 @@ export { isLanguageSupportedByProvider, resolveProfileLanguage };
 
 const MAX_PROMPT_CHARS = 600;
 
+export const HINGLISH_PRIOR = "Haan, kal meeting hai, main client ko email bhej dunga.";
+export const HINGLISH_PRIOR_TERMS = ["Haan", "kal", "meeting", "hai", "main", "client", "ko", "email", "bhej", "dunga"] as const;
+
 // Whisper's `prompt` field is a text-prior, not an instruction field. Passing
 // imperative instructions biases decoding and causes dropped or condensed output
 // on longer audio. Only user-supplied vocabulary/context is safe here.
