@@ -1454,15 +1454,15 @@ describe("formatter outcome at the transcription seam", () => {
     const fetchMock = stubFetch(jsonResponse({ choices: [{ message: { content: "Please send the report today." } }] }));
     const service = await serviceFor("openrouter");
 
-    await expect(service.formatTranscriptDetailed("please send the report today")).resolves.toEqual({
-      text: "please send the report today",
+    await expect(service.formatTranscriptDetailed("Please send the report today.")).resolves.toEqual({
+      text: "Please send the report today.",
       formatterUsed: "none",
       formatterStatus: "skipped",
       formatterStatusReason: ALREADY_CLEAN_REASON,
     });
     expect(fetchMock).not.toHaveBeenCalled();
 
-    await expect((await serviceFor("openrouter", true, "Capitalize nicely.")).formatTranscriptDetailed("please send the report today")).resolves.toMatchObject({
+    await expect((await serviceFor("openrouter", true, "Capitalize nicely.")).formatTranscriptDetailed("Please send the report today.")).resolves.toMatchObject({
       formatterUsed: "llm",
       formatterStatus: "ran",
     });
@@ -1510,6 +1510,26 @@ describe("formatter outcome at the transcription seam", () => {
     });
   });
 
+  it("joins prose after a list chunk with a newline rather than appending onto the last list item", async () => {
+    const sentence1 = `${Array.from({ length: 36 }, (_, i) => `alpha${i + 1}`).join(" ")}.`;
+    const sentence2 = `${Array.from({ length: 36 }, (_, i) => `beta${i + 1}`).join(" ")}.`;
+    const longTranscript = `${sentence1} ${sentence2}`;
+
+    const formatMock = vi.fn(async (chunk: string) => (chunk.startsWith("alpha1") ? `- ${chunk}` : chunk));
+    registryState.formattingProviders.set("groq-llm", formattingProvider("groq-llm", formatMock));
+
+    const { TranscriptionService } = await import("@main/transcription");
+    const service = new TranscriptionService(() => ({
+      ...DEFAULT_SETTINGS,
+      formattingProvider: "groq-llm",
+      groqApiKey: "groq-key",
+    }));
+
+    const result = await service.formatTranscriptDetailed(longTranscript);
+
+    expect(result.text).toBe(`- ${sentence1}\n${sentence2}`);
+  });
+
   it("falls back only the rejected chunk in parallel chunking and marks partiallyFormatted", async () => {
     const sentence1 = `${Array.from({ length: 36 }, (_, i) => `alpha${i + 1}`).join(" ")}.`;
     const sentence2 = `${Array.from({ length: 36 }, (_, i) => `beta${i + 1}`).join(" ")}.`;
@@ -1535,7 +1555,7 @@ describe("formatter outcome at the transcription seam", () => {
     expect(result.text).toBe(`${sentence1} ${sentence2}`);
   });
 
-  it.each(["openrouter", "anthropic", "groq-llm"] as const)("runs strict retry in TranscriptionService for %s and accepts when retry passes", async (id) => {
+  it.each(["openrouter", "anthropic", "groq-llm", "openai-llm"] as const)("runs strict retry in TranscriptionService for %s and accepts when retry passes", async (id) => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(id === "anthropic"
         ? { content: [{ type: "text", text: "Ship Tuesday." }] }

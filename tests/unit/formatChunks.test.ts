@@ -43,6 +43,23 @@ describe("splitForFormatting", () => {
     expect(chunks[1]).toBe(second);
   });
 
+  it("avoids splitting mid-sentence on dotted initialisms and corporate/title abbreviations", () => {
+    const first = `Meet at 5 p.m. tomorrow or e.g. Tuesday with Acme Inc. and U.S. Ops Ltd. etc. ${makeSentence(30, "alpha")}`;
+    const second = `Also check i.e. 10 a.m. with Bob Jr. and Sr. Corp. reps ${makeSentence(35, "beta")}`;
+    const chunks = splitForFormatting(`${first} ${second}`);
+
+    expect(chunks).toEqual([first, second]);
+  });
+
+  it("preserves single newlines instead of collapsing them into spaces", () => {
+    const first = `${makeSentence(20, "lineone")}\n${makeSentence(20, "linetwo")}`;
+    const second = makeSentence(40, "next");
+    const chunks = splitForFormatting(`${first} ${second}`);
+
+    expect(chunks).toEqual([first, second]);
+    expect(chunks[0]).toContain("\n");
+  });
+
   it("supports question marks, exclamation marks, and Devanagari danda sentence boundaries", () => {
     const s1 = makeSentence(36, "question", "?");
     const s2 = makeSentence(36, "exclaim", "!");

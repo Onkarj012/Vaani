@@ -803,6 +803,15 @@ function configuredApiKeyFor(settings: Settings, providerId: string): string | n
 
 const LIST_MARKER_START_RE = /^([-*•]\s+|\d+[.)]\s+)/;
 
+function lastNonEmptyLine(text: string): string {
+  const lines = text.split(/\r?\n/);
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]?.trim();
+    if (line) return line;
+  }
+  return "";
+}
+
 function joinFormattedChunks(chunks: readonly string[]): string {
   let joined = "";
   for (const rawChunk of chunks) {
@@ -812,7 +821,9 @@ function joinFormattedChunks(chunks: readonly string[]): string {
       joined = chunk;
       continue;
     }
-    const separator = LIST_MARKER_START_RE.test(chunk) ? "\n" : " ";
+    const separator = LIST_MARKER_START_RE.test(chunk) || LIST_MARKER_START_RE.test(lastNonEmptyLine(joined))
+      ? "\n"
+      : " ";
     joined = `${joined}${separator}${chunk}`;
   }
   return joined;
@@ -912,6 +923,3 @@ function normalizeSpeechContextTerm(value: string | undefined): string | null {
   if (term.split(/\s+/).length > 3) return null;
   return term;
 }
-
-// Re-export for backward compatibility
-export { formatTranscript } from "./formatting";

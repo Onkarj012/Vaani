@@ -144,23 +144,14 @@ function parseCliArgs(argv: readonly string[]): { provider: ProviderChoice | nul
 }
 
 function resolveProviderAndKey(requested: ProviderChoice | null): { provider: ProviderChoice; apiKey: string } {
-  if (requested === "mock") return { provider: "mock", apiKey: "mock-key" };
+  if (!requested || requested === "mock") return { provider: "mock", apiKey: "mock-key" };
 
-  if (requested) {
-    const envVar = PROVIDER_ENV_VARS[requested];
-    const apiKey = process.env[envVar]?.trim() ?? "";
-    if (!apiKey) {
-      throw new Error(`Missing environment variable ${envVar} for provider "${requested}".`);
-    }
-    return { provider: requested, apiKey };
+  const envVar = PROVIDER_ENV_VARS[requested];
+  const apiKey = process.env[envVar]?.trim() ?? "";
+  if (!apiKey) {
+    throw new Error(`Missing environment variable ${envVar} for provider "${requested}".`);
   }
-
-  for (const [candidate, envVar] of Object.entries(PROVIDER_ENV_VARS) as [Exclude<ProviderChoice, "mock">, string][]) {
-    const apiKey = process.env[envVar]?.trim();
-    if (apiKey) return { provider: candidate, apiKey };
-  }
-
-  return { provider: "mock", apiKey: "mock-key" };
+  return { provider: requested, apiKey };
 }
 
 function createMockFormattingProvider(): FormattingProvider {

@@ -3,8 +3,8 @@ const MIN_WORDS_PER_CHUNK = 35;
 const MAX_FORMAT_CHUNKS = 4;
 
 const ENUMERATION_CUE_RE = /\b(?:first(?:ly)?|second(?:ly)?|third(?:ly)?|number\s+(?:one|two|1|2)|bullet\s+point|point\s+(?:one|1))\b/i;
-const ABBREVIATION_END_RE = /\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs)\.$/i;
-const SENTENCE_END_RE = /([.?!।])\s+/g;
+const ABBREVIATION_END_RE = /(?:(?:\b\p{L}\.){2,}|\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|Jr|Sr|Inc|Ltd|Corp)\.)$/iu;
+const SENTENCE_END_RE = /([.?!।])[ \t]+(?![ \t\r\n])/g;
 
 function countWords(text: string): number {
   const trimmed = text.trim();

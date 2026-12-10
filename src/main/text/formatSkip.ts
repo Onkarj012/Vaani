@@ -8,6 +8,12 @@ const COMMA_NO_COMMA_RE = /,\s*no\s*,/i;
 const ENUM_OR_LAYOUT_CUE_RE = /\b(?:first(?:ly)?|second(?:ly)?|third(?:ly)?|point\s+(?:one|1)|item\s+(?:one|1)|number\s+(?:one|1)|new\s+line|new\s+paragraph|bullet)\b/i;
 const DEVANAGARI_RE = /[\u0900-\u097F]/;
 const CUT_OFF_WORD_RE = /\p{Script=Latin}+-{1,2}(?=\s)/u;
+const STARTS_UPPERCASE_RE = /^\p{Lu}/u;
+const ENDS_TERMINAL_PUNCTUATION_RE = /[.?!]$/;
+const LOWERCASE_I_RE = /\bi(?:['’](?:m|ve|ll|d))?\b/;
+const APOSTROPHE_LESS_CONTRACTION_RE = /\b(?:dont|cant|wont|didnt|doesnt|isnt|arent|wasnt|werent|havent|hasnt|hadnt|shouldnt|wouldnt|couldnt|im|ive|youre|theyre|thats|whats|theres)\b/i;
+const TITLE_CASE_WORD_RE = /^\p{Lu}\p{Ll}/u;
+const MAX_TITLE_CASE_WORDS_AFTER_FIRST = 1;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -52,16 +58,20 @@ function hasAdjacentRepeat(words: readonly string[]): boolean {
   return false;
 }
 
-/** True when a short transcript has no fillers, repeats, corrections, cues, cut-offs, or Devanagari, so LLM cleanup can be skipped. */
+/** True when a short transcript is already capitalized and punctuated with no fillers, repeats, Title Case, contractions needing apostrophes, or cues, so LLM cleanup can be skipped. */
 export function isAlreadyClean(text: string, fillers: readonly string[]): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
+  if (!STARTS_UPPERCASE_RE.test(trimmed) || !ENDS_TERMINAL_PUNCTUATION_RE.test(trimmed)) return false;
 
   const words = trimmed.split(/\s+/).filter(Boolean);
   if (words.length < MIN_ALREADY_CLEAN_WORDS || words.length > MAX_ALREADY_CLEAN_WORDS) return false;
 
   if (DEVANAGARI_RE.test(trimmed)) return false;
   if (CUT_OFF_WORD_RE.test(trimmed)) return false;
+  if (LOWERCASE_I_RE.test(trimmed)) return false;
+  if (APOSTROPHE_LESS_CONTRACTION_RE.test(trimmed)) return false;
+  if (words.slice(1).filter((word) => TITLE_CASE_WORD_RE.test(word)).length > MAX_TITLE_CASE_WORDS_AFTER_FIRST) return false;
   if (SELF_CORRECTION_CUE_RE.test(trimmed) || COMMA_NO_COMMA_RE.test(trimmed)) return false;
   if (ENUM_OR_LAYOUT_CUE_RE.test(trimmed)) return false;
   if (hasFillerOrHesitation(trimmed, fillers)) return false;

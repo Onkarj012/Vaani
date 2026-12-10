@@ -56,6 +56,7 @@ describe("formatTranscript", () => {
 
     expect(result).toBe("Project checklist:\n\n1. Fix transcription.\n2. Improve API prompt.");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
     expect(body.messages).toEqual(expect.arrayContaining([
       expect.objectContaining({

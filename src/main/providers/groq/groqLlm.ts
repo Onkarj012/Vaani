@@ -48,13 +48,14 @@ async function requestFormatting(apiKey: string, text: string, prompt: string, m
       }),
       signal: deadlineSignal,
     });
-    if (response.status === 401 || response.status === 403) {
-      throw Object.assign(new Error("Groq rejected the API key. Check it in Settings → API & Providers."), { status: response.status });
-    }
-    if (response.status === 429) {
-      throw Object.assign(new Error("Groq rate limit reached."), { status: response.status });
-    }
     if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      if (response.status === 401 || response.status === 403) {
+        throw Object.assign(new Error("Groq rejected the API key. Check it in Settings → API & Providers."), { status: response.status });
+      }
+      if (response.status === 429) {
+        throw Object.assign(new Error("Groq rate limit reached."), { status: response.status });
+      }
       throw Object.assign(new Error(`Groq API request failed with status ${response.status}.`), { status: response.status });
     }
     return await response.json() as GroqChatReply;
