@@ -1,7 +1,7 @@
 import { captureSessionSettings } from "@shared/sessionSettings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "@shared/defaults";
-import type { AudioClip, FormattingOptions, TranscriptionResult } from "@shared/types";
+import type { AudioClip, FormattingOptions, Settings, TranscriptionResult } from "@shared/types";
 import type { FormattingProvider, TranscriptionProvider } from "@main/providers/types";
 import { createCancellationScope } from "@main/cancellation";
 import { AnthropicLlmProvider } from "@main/providers/anthropic/anthropicLlm";
@@ -1130,6 +1130,106 @@ describe("TranscriptionService failover chain", () => {
 
     await expect(service.transcribe(clip, { recovery: true, shouldYieldToActiveDictation: () => true })).rejects.toBeInstanceOf(RecoveryYieldedError);
     expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  describe("short low-confidence clips skip the fallback", () => {
+    const lowLogprob: TranscriptionResult["quality"] = {
+      provider: "groq", attemptCount: 1, supportsConfidence: true, avgLogprob: -1.5, transcriptLength: 3,
+    };
+    const shortClip: AudioClip = { ...clip, durationSeconds: 1.25 };
+
+    function groqThatReturns(rawText: string, quality?: TranscriptionResult["quality"]) {
+      return vi.fn(async (): Promise<TranscriptionResult> => ({ rawText, formattedText: rawText, language: "en", quality }));
+    }
+
+    function chainSettings(overrides: Partial<Settings> = {}): Settings {
+      return {
+        ...DEFAULT_SETTINGS,
+        transcriptionProvider: "groq",
+        failoverEnabled: true,
+        groqApiKey: "groq-key",
+        providerApiKeys: [{ providerId: "openrouter", key: "openrouter-key" }],
+        ...overrides,
+      };
+    }
+
+    it("keeps a 1.25 s Groq result of three characters on low confidence and never calls OpenRouter", async () => {
+      const groqTranscribe = groqThatReturns("Yes", lowLogprob);
+      const openRouterTranscribe = vi.fn(async (): Promise<TranscriptionResult> => ({ rawText: "fallback", formattedText: "fallback", language: "en" }));
+      registryState.providers.set("groq", provider("groq", groqTranscribe));
+      registryState.providers.set("openrouter", provider("openrouter", openRouterTranscribe));
+      const { TranscriptionService } = await import("@main/transcription");
+
+      const result = await new TranscriptionService(() => chainSettings()).transcribe(shortClip);
+
+      expect(groqTranscribe).toHaveBeenCalledOnce();
+      expect(openRouterTranscribe).not.toHaveBeenCalled();
+      expect(result.providerAttempts).toHaveLength(1);
+      expect(result.rawText).toBe("Yes");
+    });
+
+    it("falls back on low confidence for a 3.0 s clip", async () => {
+      const groqTranscribe = groqThatReturns("Yes", lowLogprob);
+      const openRouterTranscribe = vi.fn(async (): Promise<TranscriptionResult> => ({ rawText: "fallback", formattedText: "fallback", language: "en" }));
+      registryState.providers.set("groq", provider("groq", groqTranscribe));
+      registryState.providers.set("openrouter", provider("openrouter", openRouterTranscribe));
+      const { TranscriptionService } = await import("@main/transcription");
+
+      const result = await new TranscriptionService(() => chainSettings()).transcribe({ ...clip, durationSeconds: 3 });
+
+      expect(openRouterTranscribe).toHaveBeenCalledOnce();
+      expect(result.rawText).toBe("fallback");
+    });
+
+    it("falls back on low confidence for a 1.25 s clip with five words", async () => {
+      const groqTranscribe = groqThatReturns("one two three four five", lowLogprob);
+      const openRouterTranscribe = vi.fn(async (): Promise<TranscriptionResult> => ({ rawText: "fallback", formattedText: "fallback", language: "en" }));
+      registryState.providers.set("groq", provider("groq", groqTranscribe));
+      registryState.providers.set("openrouter", provider("openrouter", openRouterTranscribe));
+      const { TranscriptionService } = await import("@main/transcription");
+
+      const result = await new TranscriptionService(() => chainSettings()).transcribe(shortClip);
+
+      expect(openRouterTranscribe).toHaveBeenCalledOnce();
+      expect(result.rawText).toBe("fallback");
+    });
+
+    it("still falls back on a 401 from Groq for a 1.25 s clip", async () => {
+      const groqTranscribe = vi.fn(async (): Promise<TranscriptionResult> => { throw new Error("401 Unauthorized"); });
+      const openRouterTranscribe = vi.fn(async (): Promise<TranscriptionResult> => ({ rawText: "fallback", formattedText: "fallback", language: "en" }));
+      registryState.providers.set("groq", provider("groq", groqTranscribe));
+      registryState.providers.set("openrouter", provider("openrouter", openRouterTranscribe));
+      const { TranscriptionService } = await import("@main/transcription");
+
+      const result = await new TranscriptionService(() => chainSettings()).transcribe(shortClip);
+
+      expect(groqTranscribe).toHaveBeenCalledOnce();
+      expect(openRouterTranscribe).toHaveBeenCalledOnce();
+      expect(result.rawText).toBe("fallback");
+    });
+
+    it("still falls back on low confidence for a recovery run of a 1.25 s clip", async () => {
+      const groqTranscribe = groqThatReturns("Yes", lowLogprob);
+      const openRouterTranscribe = vi.fn(async (): Promise<TranscriptionResult> => ({ rawText: "fallback", formattedText: "fallback", language: "en" }));
+      registryState.providers.set("groq", provider("groq", groqTranscribe));
+      registryState.providers.set("openrouter", provider("openrouter", openRouterTranscribe));
+      const { TranscriptionService } = await import("@main/transcription");
+
+      const result = await new TranscriptionService(() => chainSettings()).transcribe(shortClip, { recovery: true });
+
+      expect(openRouterTranscribe).toHaveBeenCalledOnce();
+      expect(result.rawText).toBe("fallback");
+    });
+
+    it("classifies a clip as skip-eligible only at or under 2.0 s with at most four words", async () => {
+      const { shouldFallBackAfterSuspicious } = await import("@main/transcription");
+      const result = (rawText: string): TranscriptionResult => ({ rawText, formattedText: rawText, language: "en" });
+
+      expect(shouldFallBackAfterSuspicious(result("one two three four"), { ...clip, durationSeconds: 2.0 })).toBe(false);
+      expect(shouldFallBackAfterSuspicious(result("one two three four"), { ...clip, durationSeconds: 2.01 })).toBe(true);
+      expect(shouldFallBackAfterSuspicious(result("one two three four five"), { ...clip, durationSeconds: 1.25 })).toBe(true);
+      expect(shouldFallBackAfterSuspicious(result("don't go-now"), { ...clip, durationSeconds: 1.25 })).toBe(false);
+    });
   });
 
   it("clears deadline timers when a cancellation scope is disposed", () => {

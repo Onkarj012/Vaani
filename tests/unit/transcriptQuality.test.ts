@@ -44,7 +44,67 @@ describe("decideTranscriptInsertion", () => {
       action: "retry",
       reason: "provider-low-confidence",
     });
-    expect(decideTranscriptInsertion("hello", speechClip, quality({ noSpeechProbability: 0.8 })).action).toBe("retry");
+    expect(decideTranscriptInsertion("hello", speechClip, quality({ noSpeechProbability: 0.8 }))).toEqual({
+      action: "retry",
+      reason: "provider-no-speech-probability",
+    });
+  });
+
+  it("handles per-segment and clearly voiced no-speech probabilities", () => {
+    expect(decideTranscriptInsertion(
+      "this is a normal speech transcript",
+      speechClip,
+      quality({ noSpeechProbability: 0.93, segmentNoSpeechProbabilities: [0, 0, 0, 0, 0, 0.93] }),
+    )).toEqual({
+      action: "insert",
+      reason: "passed",
+    });
+
+    expect(decideTranscriptInsertion(
+      "hello",
+      speechClip,
+      quality({ noSpeechProbability: 0.9, segmentNoSpeechProbabilities: [0.8, 0.9] }),
+    )).toEqual({
+      action: "retry",
+      reason: "provider-no-speech-probability",
+    });
+
+    const eightWords = "we need to check the audio transcription pipeline";
+    expect(decideTranscriptInsertion(
+      eightWords,
+      speechClip,
+      quality({ noSpeechProbability: 0.8, segmentNoSpeechProbabilities: [0.8], avgLogprob: -0.43 }),
+    )).toEqual({
+      action: "insert",
+      reason: "passed",
+    });
+
+    expect(decideTranscriptInsertion(
+      eightWords,
+      quietClip,
+      quality({ noSpeechProbability: 0.8, segmentNoSpeechProbabilities: [0.8], avgLogprob: -0.43 }),
+    )).toEqual({
+      action: "retry",
+      reason: "provider-no-speech-probability",
+    });
+
+    expect(decideTranscriptInsertion(
+      eightWords,
+      speechClip,
+      quality({ noSpeechProbability: 0.8, segmentNoSpeechProbabilities: [0.8], avgLogprob: -1.1 }),
+    )).toEqual({
+      action: "retry",
+      reason: "provider-no-speech-probability",
+    });
+
+    expect(decideTranscriptInsertion(
+      "Thank you.",
+      speechClip,
+      quality({ noSpeechProbability: 0.8, segmentNoSpeechProbabilities: [0.8] }),
+    )).toEqual({
+      action: "retry",
+      reason: "common-silence-hallucination",
+    });
   });
 
   it("converts exhausted retries into an insert decision", () => {
