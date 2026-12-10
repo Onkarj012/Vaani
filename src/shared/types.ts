@@ -524,6 +524,8 @@ export interface RecorderSubmission {
   clip: AudioClip;
   tailMetrics?: { lastFrameAfterStopMs: number; trailingRms: number };
   captureSettings?: CaptureTrackSettings;
+  liveSegmentCount?: number;
+  liveTailClip?: AudioClip | null;
 }
 
 export interface RecorderLiveSegmentSubmission {

@@ -65,6 +65,8 @@ let capturePromise: Promise<void> | null = null;
 let sessionChunks: Float32Array[] = [];
 let liveSegmenter: LiveAudioSegmenter | null = null;
 let liveSegmentIndex = 0;
+let liveSourceChunks: Float32Array[] = [];
+let liveSourceSampleCount = 0;
 let pendingLiveSubmissions: Promise<void>[] = [];
 let lastFrameAt = 0;
 let lastLoudFrameAt = 0;
@@ -148,6 +150,8 @@ async function startRecording({ sessionId, config }: RecorderCommand): Promise<v
       ? new LiveAudioSegmenter({ sampleRate: TARGET_SAMPLE_RATE })
       : null;
     liveSegmentIndex = 0;
+    liveSourceChunks = [];
+    liveSourceSampleCount = 0;
     pendingLiveSubmissions = [];
     paused = false;
     lastFrameAt = 0;
@@ -202,8 +206,9 @@ async function stopRecording(sessionId: string): Promise<void> {
 
   const inputRate = audioContext?.sampleRate ?? DEFAULT_INPUT_SAMPLE_RATE;
   const chunksAtStop = sessionChunks.slice();
-  const hadLiveSegments = liveSegmentIndex > 0;
-  const remainingLivePcm = liveSegmenter ? liveSegmenter.flushRemaining() : null;
+  flushLiveSourceBuffer(sessionId, inputRate);
+  const liveSegmentCount = liveSegmentIndex;
+  const tailSamples = liveSegmenter ? liveSegmenter.flushRemaining() : null;
   const pendingLive = pendingLiveSubmissions.slice();
   const lastFrameAfterStopMs = lastFrameAt ? lastFrameAt - stopRequestedAt : 0;
   const captureSettings = readCaptureSettings(stream);
@@ -218,21 +223,26 @@ async function stopRecording(sessionId: string): Promise<void> {
     await Promise.allSettled(pendingLive);
   }
 
-  const clip = hadLiveSegments
-    ? (remainingLivePcm && remainingLivePcm.length > 0
-      ? pcmToAudioClip(remainingLivePcm, TARGET_SAMPLE_RATE)
-      // Minimum valid silent tail marker so isAudioClip accepts the final stop submission.
-      : pcmToAudioClip(new Float32Array(1), TARGET_SAMPLE_RATE))
-    : finalizeClip(chunksAtStop, inputRate);
+  const clip = finalizeClip(chunksAtStop, inputRate);
   if (!clip || clip.pcmData.length === 0) {
     await reportFailure(sessionId, "Recording could not be finalized.");
     return;
   }
 
-  await window.__VAANI_RECORDER__.submitAudioClip({ sessionId, clip, captureSettings, tailMetrics: {
-    lastFrameAfterStopMs,
-    trailingRms: trailingRms(mergePcmChunks(tailChunks(chunksAtStop, Math.floor(inputRate * 0.3))), inputRate),
-  } });
+  const submission: RecorderSubmission = {
+    sessionId,
+    clip,
+    captureSettings,
+    tailMetrics: {
+      lastFrameAfterStopMs,
+      trailingRms: trailingRms(mergePcmChunks(tailChunks(chunksAtStop, Math.floor(inputRate * 0.3))), inputRate),
+    },
+    ...(liveSegmentCount > 0 ? {
+      liveSegmentCount,
+      liveTailClip: tailSamples && tailSamples.length > 0 ? pcmToAudioClip(tailSamples, TARGET_SAMPLE_RATE) : null,
+    } : {}),
+  };
+  await window.__VAANI_RECORDER__.submitAudioClip(submission);
 }
 
 // Arrival time of the newest frame at or above the quiet level, or 0 when none is.
@@ -478,7 +488,45 @@ async function handleCaptureEnded(): Promise<void> {
 
 function feedLiveSegmenter(sessionId: string, samples: Float32Array, inputRate: number): void {
   if (!liveSegmenter || samples.length === 0) return;
-  const resampled = resampleToTargetRate(samples, inputRate, TARGET_SAMPLE_RATE);
+  liveSourceChunks.push(samples.slice());
+  liveSourceSampleCount += samples.length;
+  const sourceFrameSamples = Math.max(1, Math.round(inputRate * 0.02));
+  while (liveSourceSampleCount >= sourceFrameSamples) {
+    const sourceFrame = consumeLiveSourceSamples(sourceFrameSamples);
+    pushResampledLiveFrame(sessionId, sourceFrame, inputRate);
+  }
+}
+
+function flushLiveSourceBuffer(sessionId: string, inputRate: number): void {
+  if (!liveSegmenter || liveSourceSampleCount === 0) return;
+  const remaining = consumeLiveSourceSamples(liveSourceSampleCount);
+  pushResampledLiveFrame(sessionId, remaining, inputRate);
+}
+
+function consumeLiveSourceSamples(count: number): Float32Array {
+  const output = new Float32Array(count);
+  let offset = 0;
+  while (offset < count && liveSourceChunks.length > 0) {
+    const head = liveSourceChunks[0];
+    if (!head) break;
+    const needed = count - offset;
+    if (head.length <= needed) {
+      output.set(head, offset);
+      offset += head.length;
+      liveSourceChunks.shift();
+    } else {
+      output.set(head.subarray(0, needed), offset);
+      liveSourceChunks[0] = head.subarray(needed);
+      offset += needed;
+    }
+  }
+  liveSourceSampleCount = Math.max(0, liveSourceSampleCount - offset);
+  return offset === count ? output : output.subarray(0, offset);
+}
+
+function pushResampledLiveFrame(sessionId: string, sourceFrame: Float32Array, inputRate: number): void {
+  if (!liveSegmenter || sourceFrame.length === 0) return;
+  const resampled = resampleToTargetRate(sourceFrame, inputRate, TARGET_SAMPLE_RATE);
   const frameSize = Math.max(1, Math.floor(TARGET_SAMPLE_RATE * 0.02));
   for (let offset = 0; offset < resampled.length; offset += frameSize) {
     const frame = resampled.subarray(offset, Math.min(offset + frameSize, resampled.length));
@@ -532,6 +580,8 @@ async function cleanupSession(): Promise<void> {
   liveSegmenter?.reset();
   liveSegmenter = null;
   liveSegmentIndex = 0;
+  liveSourceChunks = [];
+  liveSourceSampleCount = 0;
   pendingLiveSubmissions = [];
   ringBuffer.clear();
   paused = false;

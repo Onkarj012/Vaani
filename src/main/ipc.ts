@@ -93,6 +93,7 @@ const MAX_CUSTOM_CORRECTION_HIT_COUNT = 1_000_000;
 const MAX_AUDIO_SAMPLES = 10_000_000;
 const MAX_RMS_FRAMES = 100_000;
 const MAX_AUDIO_GAIN = 100;
+const MAX_LIVE_SEGMENT_INDEX = 10_000;
 
 type IpcSenderEvent = Electron.IpcMainEvent | Electron.IpcMainInvokeEvent;
 type IpcWindow = { webContents: { send: (channel: string, ...args: unknown[]) => void }; isDestroyed: () => boolean };
@@ -303,14 +304,21 @@ function isCaptureTrackSettings(value: unknown): value is CaptureTrackSettings {
 
 function isRecorderSubmission(value: unknown): value is RecorderSubmission {
   return isRecord(value)
-    && hasOnlyKeys(value, ["sessionId", "clip", "tailMetrics", "captureSettings"])
+    && hasOnlyKeys(value, ["sessionId", "clip", "tailMetrics", "captureSettings", "liveSegmentCount", "liveTailClip"])
     && isBoundedString(value.sessionId, MAX_ID_LENGTH, false)
     && isAudioClip(value.clip)
     && (value.tailMetrics === undefined || (isRecord(value.tailMetrics)
       && hasOnlyKeys(value.tailMetrics, ["lastFrameAfterStopMs", "trailingRms"])
       && isFiniteNumberInRange(value.tailMetrics.lastFrameAfterStopMs, -MAX_AUDIO_DURATION_SECONDS * 1000, 5_000)
       && isFiniteNumberInRange(value.tailMetrics.trailingRms, 0, 1)))
-    && (value.captureSettings === undefined || isCaptureTrackSettings(value.captureSettings));
+    && (value.captureSettings === undefined || isCaptureTrackSettings(value.captureSettings))
+    && (value.liveSegmentCount === undefined || (
+      typeof value.liveSegmentCount === "number"
+      && Number.isSafeInteger(value.liveSegmentCount)
+      && value.liveSegmentCount >= 0
+      && value.liveSegmentCount <= MAX_LIVE_SEGMENT_INDEX
+    ))
+    && (value.liveTailClip === undefined || value.liveTailClip === null || isAudioClip(value.liveTailClip));
 }
 
 function isRecorderLiveSegmentSubmission(value: unknown): value is RecorderLiveSegmentSubmission {
@@ -320,6 +328,7 @@ function isRecorderLiveSegmentSubmission(value: unknown): value is RecorderLiveS
     && typeof value.segmentIndex === "number"
     && Number.isSafeInteger(value.segmentIndex)
     && value.segmentIndex >= 0
+    && value.segmentIndex <= MAX_LIVE_SEGMENT_INDEX
     && isAudioClip(value.clip)
     && (value.captureSettings === undefined || isCaptureTrackSettings(value.captureSettings));
 }
@@ -768,7 +777,7 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
     if (!isRecorderSubmission(payload)) return undefined;
     return dictation.submitAudioClip(payload);
   });
-  ipcMain.handle(IpcChannel.RECORDER_LIVE_SEGMENT, (event, payload: unknown) => {
+  ipcMain.handle(IpcChannel.SubmitLiveSegment, (event, payload: unknown) => {
     requireAllowedSender(event, [recorder?.getWindow()]);
     if (!isRecorderLiveSegmentSubmission(payload)) return undefined;
     return dictation.submitLiveSegment(payload);
@@ -809,12 +818,13 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
   });
   ipcMain.handle(IpcChannel.GetRecorderConfig, (event) => {
     requireAllowedSender(event, [recorder?.getWindow()]);
+    const current = settings.get();
     return {
-      micDeviceId: settings.get().micDeviceId,
-      preWarmMic: settings.get().preWarmMic,
-      liveInsertionEnabled: settings.get().liveInsertionEnabled,
-      captureBackend: settings.get().captureBackend,
-      captureProcessing: settings.get().captureProcessing,
+      micDeviceId: current.micDeviceId,
+      preWarmMic: current.preWarmMic,
+      liveInsertionEnabled: Boolean(current.liveInsertionEnabled && current.dictationMode === "toggle"),
+      captureBackend: current.captureBackend,
+      captureProcessing: current.captureProcessing,
     };
   });
 

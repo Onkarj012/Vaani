@@ -16,6 +16,16 @@ export type LiveSegmentInjectionResult =
       method?: InjectionMethod | null;
     };
 
+export interface LiveInsertionProgress {
+  rawText: string;
+  formattedText: string;
+  cleanedText: string;
+  insertedCount: number;
+  detectedLanguage: string | null;
+  language: string | null;
+  lastInjectionMethod: InjectionMethod | null;
+}
+
 export interface LiveInsertionQueueOptions {
   processSegment: (clip: AudioClip, segmentIndex: number, signal: AbortSignal) => Promise<ProcessedLiveSegment | null>;
   injectSegment: (
@@ -25,6 +35,7 @@ export interface LiveInsertionQueueOptions {
     signal: AbortSignal,
   ) => Promise<LiveSegmentInjectionResult>;
   canStillInsert: () => boolean;
+  onSegmentInserted?: (progress: LiveInsertionProgress) => void;
   signal?: AbortSignal;
 }
 
@@ -32,8 +43,13 @@ export interface LiveInsertionQueueResult {
   rawText: string;
   formattedText: string;
   cleanedText: string;
+  insertedText: string;
+  uninsertedText: string;
+  uninsertedRawText: string;
+  uninsertedFormattedText: string;
   insertedCount: number;
   failedCount: number;
+  hasGap: boolean;
   focusLost: boolean;
   detectedLanguage: string | null;
   language: string | null;
@@ -75,10 +91,12 @@ export class LiveInsertionQueue {
   private readonly controller = new AbortController();
   private readonly segments = new Map<number, Promise<SegmentWorkResult>>();
   private readonly collected = new Map<number, ProcessedLiveSegment>();
+  private readonly insertedIndices = new Set<number>();
   private maxEnqueuedIndex = -1;
   private nextInsertIndex = 0;
   private finishing = false;
   private cancelled = false;
+  private hasGap = false;
   private focusLost = false;
   private insertedCount = 0;
   private failedCount = 0;
@@ -126,10 +144,42 @@ export class LiveInsertionQueue {
     this.wakeDrain();
   }
 
-  async finish(finalTailClip: AudioClip | null): Promise<LiveInsertionQueueResult> {
+  hasContiguousSegments(expectedCount: number): boolean {
+    if (!Number.isInteger(expectedCount) || expectedCount < 0) {
+      return false;
+    }
+    for (let index = 0; index < expectedCount; index += 1) {
+      if (!this.segments.has(index)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  getInsertedCount(): number {
+    return this.insertedCount;
+  }
+
+  async finish(finalTailClip: AudioClip | null, expectedCount?: number): Promise<LiveInsertionQueueResult> {
     if (!this.cancelled && !this.finishing) {
+      const normalizedExpected = expectedCount !== undefined && Number.isInteger(expectedCount) && expectedCount >= 0
+        ? expectedCount
+        : undefined;
+      const checkUpperBound = normalizedExpected ?? (this.maxEnqueuedIndex + 1);
+      let missingCount = 0;
+      for (let index = 0; index < checkUpperBound; index += 1) {
+        if (!this.segments.has(index)) {
+          missingCount += 1;
+        }
+      }
+      if (missingCount > 0) {
+        this.hasGap = true;
+        this.failedCount += missingCount;
+      }
+
       if (finalTailClip && finalTailClip.pcmData.length > 0) {
-        this.enqueue(this.maxEnqueuedIndex + 1, finalTailClip);
+        const tailIndex = Math.max(checkUpperBound, this.maxEnqueuedIndex + 1);
+        this.enqueue(tailIndex, finalTailClip);
       }
       this.finishing = true;
       this.ensureDrainRunning();
@@ -241,10 +291,12 @@ export class LiveInsertionQueue {
 
       if (injected) {
         this.insertedCount += 1;
+        this.insertedIndices.add(index);
         this.lastInsertedText = cleaned;
         if (method) {
           this.lastInjectionMethod = method;
         }
+        this.options.onSegmentInserted?.(this.buildProgressSnapshot());
       } else {
         this.failedCount += 1;
         if (!this.options.canStillInsert()) {
@@ -264,13 +316,14 @@ export class LiveInsertionQueue {
     return minIndex;
   }
 
-  private buildResult(): LiveInsertionQueueResult {
+  private buildProgressSnapshot(): LiveInsertionProgress {
     const ordered = [...this.collected.entries()].sort((a, b) => a[0] - b[0]);
     let rawText = "";
     let formattedText = "";
     let cleanedText = "";
 
-    for (const [, segment] of ordered) {
+    for (const [index, segment] of ordered) {
+      if (!this.insertedIndices.has(index)) continue;
       rawText = appendSegmentText(rawText, segment.rawText);
       formattedText = appendSegmentText(formattedText, segment.formattedText);
       cleanedText = appendSegmentText(cleanedText, segment.cleanedText);
@@ -281,7 +334,46 @@ export class LiveInsertionQueue {
       formattedText,
       cleanedText,
       insertedCount: this.insertedCount,
+      detectedLanguage: this.detectedLanguage,
+      language: this.language,
+      lastInjectionMethod: this.lastInjectionMethod,
+    };
+  }
+
+  private buildResult(): LiveInsertionQueueResult {
+    const ordered = [...this.collected.entries()].sort((a, b) => a[0] - b[0]);
+    let rawText = "";
+    let formattedText = "";
+    let cleanedText = "";
+    let insertedText = "";
+    let uninsertedText = "";
+    let uninsertedRawText = "";
+    let uninsertedFormattedText = "";
+
+    for (const [index, segment] of ordered) {
+      rawText = appendSegmentText(rawText, segment.rawText);
+      formattedText = appendSegmentText(formattedText, segment.formattedText);
+      cleanedText = appendSegmentText(cleanedText, segment.cleanedText);
+      if (this.insertedIndices.has(index)) {
+        insertedText = appendSegmentText(insertedText, segment.cleanedText);
+      } else {
+        uninsertedText = appendSegmentText(uninsertedText, segment.cleanedText);
+        uninsertedRawText = appendSegmentText(uninsertedRawText, segment.rawText);
+        uninsertedFormattedText = appendSegmentText(uninsertedFormattedText, segment.formattedText);
+      }
+    }
+
+    return {
+      rawText,
+      formattedText,
+      cleanedText,
+      insertedText,
+      uninsertedText,
+      uninsertedRawText,
+      uninsertedFormattedText,
+      insertedCount: this.insertedCount,
       failedCount: this.failedCount,
+      hasGap: this.hasGap,
       focusLost: this.focusLost,
       detectedLanguage: this.detectedLanguage,
       language: this.language,

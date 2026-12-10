@@ -189,6 +189,44 @@ describe("LiveInsertionQueue", () => {
     ]);
     expect(result.insertedCount).toBe(2);
     expect(result.failedCount).toBe(0);
+    expect(result.hasGap).toBe(false);
+    expect(result.uninsertedText).toBe("");
     expect(result.cleanedText).toBe("Word 0. Word 2.");
+  });
+
+  it("tracks missing segment indexes with hasGap and expectedCount while keeping inserted vs uninserted text separate", async () => {
+    const progressUpdates: Array<{ cleanedText: string; insertedCount: number }> = [];
+    let allowInsert = true;
+
+    const queue = new LiveInsertionQueue({
+      canStillInsert: () => allowInsert,
+      onSegmentInserted: (progress) => {
+        progressUpdates.push({ cleanedText: progress.cleanedText, insertedCount: progress.insertedCount });
+      },
+      processSegment: async (_clip, index) => ({
+        rawText: `raw ${index}`,
+        formattedText: `Sentence ${index}.`,
+        cleanedText: `Sentence ${index}.`,
+      }),
+      injectSegment: async () => ({ success: true, method: "ax" }),
+    });
+
+    queue.enqueue(0, makeClip(0));
+    await vi.waitFor(() => expect(queue.getInsertedCount()).toBe(1));
+    expect(progressUpdates).toEqual([{ cleanedText: "Sentence 0.", insertedCount: 1 }]);
+
+    // Segment 1 is missing (dropped over IPC). Focus is lost before tail arrives.
+    expect(queue.hasContiguousSegments(2)).toBe(false);
+    expect(queue.hasContiguousSegments(1)).toBe(true);
+    allowInsert = false;
+
+    const result = await queue.finish(makeClip(2), 2);
+
+    expect(result.hasGap).toBe(true);
+    expect(result.insertedCount).toBe(1);
+    expect(result.failedCount).toBe(2); // 1 missing index (1) + 1 uninserted tail (2)
+    expect(result.insertedText).toBe("Sentence 0.");
+    expect(result.uninsertedText).toBe("Sentence 2.");
+    expect(result.cleanedText).toBe("Sentence 0. Sentence 2.");
   });
 });

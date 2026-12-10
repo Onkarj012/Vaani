@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld("__VAANI_RECORDER__", {
   onPauseCapture: (cb: (payload: RecorderCommand) => void) => subscribe<RecorderCommand>(IpcChannel.PauseCapture, cb),
   onResumeCapture: (cb: (payload: RecorderCommand) => void) => subscribe<RecorderCommand>(IpcChannel.ResumeCapture, cb),
   submitAudioClip: (payload: RecorderSubmission) => ipcRenderer.invoke(IpcChannel.SubmitAudioClip, payload),
-  submitLiveSegment: (payload: RecorderLiveSegmentSubmission) => ipcRenderer.invoke(IpcChannel.RECORDER_LIVE_SEGMENT, payload),
+  submitLiveSegment: (payload: RecorderLiveSegmentSubmission) => ipcRenderer.invoke(IpcChannel.SubmitLiveSegment, payload),
   reportRecorderReady: () => ipcRenderer.invoke(IpcChannel.RecorderReady),
   reportRecorderStarted: (sessionId: string) => ipcRenderer.invoke(IpcChannel.RecorderStarted, sessionId),
   reportAudioFrame: (frame: AudioVisualFrame) => ipcRenderer.invoke(IpcChannel.ReportAudioFrame, frame),

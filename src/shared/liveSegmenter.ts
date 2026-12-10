@@ -9,7 +9,10 @@ const DEFAULT_SILENCE_THRESHOLD = 0.005;
 const PRE_SPEECH_LEAD_MS = 250;
 const MIN_FLUSH_SPEECH_MS = 100;
 const MAX_ADAPTIVE_NOISE_RMS = 0.025;
-const MAX_EFFECTIVE_THRESHOLD = 0.05;
+const MAX_STEADY_NOISE_RMS = 0.06;
+const MAX_EFFECTIVE_THRESHOLD = 0.12;
+const STEADY_NOISE_WINDOW_FRAMES = 10;
+const HARD_SPLIT_SEARCH_SECONDS = 0.4;
 
 export interface LiveAudioSegmenterOptions {
   sampleRate: number;
@@ -31,6 +34,8 @@ export class LiveAudioSegmenter {
   private lastSpeechSampleEnd = 0;
   private noiseFloor = 0;
   private speechLevel = 0;
+  private maxSegmentRms = 0;
+  private recentRms: number[] = [];
 
   constructor(options: LiveAudioSegmenterOptions) {
     this.sampleRate = Math.max(1, options.sampleRate);
@@ -48,14 +53,16 @@ export class LiveAudioSegmenter {
 
     const effectiveRms = Number.isFinite(rms) && rms >= 0 ? rms : computeRms(samples);
     const frameMs = (samples.length / this.sampleRate) * 1000;
+    this.updateNoiseFloor(effectiveRms);
     const threshold = this.currentThreshold();
     const isVoiced = effectiveRms >= threshold;
-
-    this.updateNoiseFloor(effectiveRms);
 
     const frameCopy = samples.slice();
     this.frames.push(frameCopy);
     this.totalSamples += frameCopy.length;
+    if (effectiveRms > this.maxSegmentRms) {
+      this.maxSegmentRms = effectiveRms;
+    }
 
     if (isVoiced) {
       this.speechStarted = true;
@@ -70,8 +77,11 @@ export class LiveAudioSegmenter {
       return null;
     } else {
       this.quietMs += frameMs;
-      if (this.speechMs < MIN_FLUSH_SPEECH_MS && this.quietMs >= LIVE_PAUSE_COMMIT_MS) {
-        // Drop brief pre-speech noise blips so they don't count toward a future sentence.
+      if (
+        this.quietMs >= LIVE_PAUSE_COMMIT_MS
+        && (this.speechMs < MIN_FLUSH_SPEECH_MS || (this.speechMs < LIVE_MIN_SPEECH_MS && this.maxSegmentRms < threshold))
+      ) {
+        // Drop brief pre-speech noise blips or steady ambient noise before it becomes a segment.
         this.resetSegmentBufferKeepingLead();
         return null;
       }
@@ -90,10 +100,16 @@ export class LiveAudioSegmenter {
       return null;
     }
 
+    if (shouldHardSplit && this.quietMs < LIVE_LONG_PAUSE_COMMIT_MS) {
+      const cutSamples = this.findHardSplitCutOffset();
+      const segment = this.takeMergedPrefix(cutSamples);
+      const remainder = this.takeMergedRange(cutSamples, this.totalSamples);
+      this.resetSegmentBufferWithRemainder(remainder);
+      return segment.length > 0 ? segment : null;
+    }
+
     const trailKeepSamples = this.msToSamples(LIVE_TRAIL_KEEP_MS);
-    const cutSamples = shouldHardSplit && this.quietMs < LIVE_LONG_PAUSE_COMMIT_MS
-      ? this.totalSamples
-      : Math.min(this.totalSamples, this.lastSpeechSampleEnd + trailKeepSamples);
+    const cutSamples = Math.min(this.totalSamples, this.lastSpeechSampleEnd + trailKeepSamples);
 
     const segment = this.takeMergedPrefix(cutSamples);
     this.resetSegmentBuffer();
@@ -105,7 +121,12 @@ export class LiveAudioSegmenter {
    * null if no new speech occurred since the last commit.
    */
   flushRemaining(): Float32Array | null {
-    if (!this.speechStarted || this.speechMs < MIN_FLUSH_SPEECH_MS || this.lastSpeechSampleEnd === 0) {
+    if (
+      !this.speechStarted
+      || this.speechMs < MIN_FLUSH_SPEECH_MS
+      || this.lastSpeechSampleEnd === 0
+      || this.maxSegmentRms < this.currentThreshold()
+    ) {
       this.resetSegmentBuffer();
       return null;
     }
@@ -121,6 +142,7 @@ export class LiveAudioSegmenter {
     this.resetSegmentBuffer();
     this.noiseFloor = 0;
     this.speechLevel = 0;
+    this.recentRms = [];
   }
 
   private currentThreshold(): number {
@@ -131,6 +153,21 @@ export class LiveAudioSegmenter {
   }
 
   private updateNoiseFloor(rms: number): void {
+    this.recentRms.push(rms);
+    if (this.recentRms.length > STEADY_NOISE_WINDOW_FRAMES) {
+      this.recentRms.shift();
+    }
+
+    const steadyMean = this.steadyAmbientMean();
+    if (steadyMean !== null) {
+      if (steadyMean < this.noiseFloor) {
+        this.noiseFloor = this.noiseFloor * 0.75 + steadyMean * 0.25;
+      } else {
+        this.noiseFloor += (steadyMean - this.noiseFloor) * 0.35;
+      }
+      return;
+    }
+
     if (rms > MAX_ADAPTIVE_NOISE_RMS) {
       return;
     }
@@ -149,6 +186,49 @@ export class LiveAudioSegmenter {
     this.noiseFloor += (rms - this.noiseFloor) * alpha;
   }
 
+  private steadyAmbientMean(): number | null {
+    if (this.recentRms.length < STEADY_NOISE_WINDOW_FRAMES) {
+      return null;
+    }
+    let min = Infinity;
+    let max = -Infinity;
+    let sum = 0;
+    for (const value of this.recentRms) {
+      if (value < min) min = value;
+      if (value > max) max = value;
+      sum += value;
+    }
+    if (max > MAX_STEADY_NOISE_RMS) {
+      return null;
+    }
+    const mean = sum / this.recentRms.length;
+    if ((max - min) > Math.max(0.003, mean * 0.2)) {
+      return null;
+    }
+    return mean;
+  }
+
+  private findHardSplitCutOffset(): number {
+    const windowSamples = Math.floor(this.sampleRate * HARD_SPLIT_SEARCH_SECONDS);
+    const frameSamples = Math.max(1, Math.floor(this.sampleRate * 0.02));
+    const windowStart = Math.max(0, this.totalSamples - windowSamples);
+    const tail = this.takeMergedRange(windowStart, this.totalSamples);
+    if (tail.length <= frameSamples) {
+      return this.totalSamples;
+    }
+
+    let minRms = Infinity;
+    let bestEndOffset = tail.length;
+    for (let offset = 0; offset + frameSamples <= tail.length; offset += frameSamples) {
+      const rms = computeRms(tail.subarray(offset, offset + frameSamples));
+      if (rms < minRms) {
+        minRms = rms;
+        bestEndOffset = offset + frameSamples;
+      }
+    }
+    return windowStart + bestEndOffset;
+  }
+
   private resetSegmentBuffer(): void {
     this.frames = [];
     this.totalSamples = 0;
@@ -156,6 +236,39 @@ export class LiveAudioSegmenter {
     this.quietMs = 0;
     this.speechStarted = false;
     this.lastSpeechSampleEnd = 0;
+    this.maxSegmentRms = 0;
+  }
+
+  private resetSegmentBufferWithRemainder(remainder: Float32Array): void {
+    this.resetSegmentBuffer();
+    if (remainder.length === 0) {
+      return;
+    }
+
+    const frameSamples = Math.max(1, Math.floor(this.sampleRate * 0.02));
+    const threshold = this.currentThreshold();
+    for (let offset = 0; offset < remainder.length; offset += frameSamples) {
+      const frame = remainder.slice(offset, Math.min(offset + frameSamples, remainder.length));
+      if (frame.length === 0) continue;
+      const rms = computeRms(frame);
+      const frameMs = (frame.length / this.sampleRate) * 1000;
+      this.frames.push(frame);
+      this.totalSamples += frame.length;
+      if (rms > this.maxSegmentRms) {
+        this.maxSegmentRms = rms;
+      }
+      if (rms >= threshold) {
+        this.speechStarted = true;
+        this.speechMs += frameMs;
+        this.quietMs = 0;
+        this.lastSpeechSampleEnd = this.totalSamples;
+      } else if (this.speechStarted) {
+        this.quietMs += frameMs;
+      }
+    }
+    if (!this.speechStarted) {
+      this.trimFrontToMaxSamples(this.msToSamples(PRE_SPEECH_LEAD_MS));
+    }
   }
 
   private resetSegmentBufferKeepingLead(): void {
@@ -164,6 +277,7 @@ export class LiveAudioSegmenter {
     this.speechStarted = false;
     this.lastSpeechSampleEnd = 0;
     this.trimFrontToMaxSamples(this.msToSamples(PRE_SPEECH_LEAD_MS));
+    this.maxSegmentRms = this.frames.reduce((max, frame) => Math.max(max, computeRms(frame)), 0);
   }
 
   private trimFrontToMaxSamples(maxSamples: number): void {
@@ -182,19 +296,34 @@ export class LiveAudioSegmenter {
   }
 
   private takeMergedPrefix(sampleCount: number): Float32Array {
-    const count = Math.max(0, Math.min(sampleCount, this.totalSamples));
+    return this.takeMergedRange(0, sampleCount);
+  }
+
+  private takeMergedRange(startSample: number, endSample: number): Float32Array {
+    const start = Math.max(0, Math.min(startSample, this.totalSamples));
+    const end = Math.max(start, Math.min(endSample, this.totalSamples));
+    const count = end - start;
+    if (count === 0) {
+      return new Float32Array(0);
+    }
+
     const output = new Float32Array(count);
-    let offset = 0;
+    let frameStart = 0;
+    let outputOffset = 0;
     for (const frame of this.frames) {
-      if (offset >= count) break;
-      const remaining = count - offset;
-      if (frame.length <= remaining) {
-        output.set(frame, offset);
-        offset += frame.length;
-      } else {
-        output.set(frame.subarray(0, remaining), offset);
-        offset += remaining;
+      const frameEnd = frameStart + frame.length;
+      if (frameEnd <= start) {
+        frameStart = frameEnd;
+        continue;
       }
+      if (frameStart >= end) {
+        break;
+      }
+      const sliceStart = Math.max(0, start - frameStart);
+      const sliceEnd = Math.min(frame.length, end - frameStart);
+      output.set(frame.subarray(sliceStart, sliceEnd), outputOffset);
+      outputOffset += sliceEnd - sliceStart;
+      frameStart = frameEnd;
     }
     return output;
   }

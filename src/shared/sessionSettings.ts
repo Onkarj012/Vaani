@@ -32,15 +32,17 @@ export interface SessionSettingsFields {
   retainFailedAudio: Settings["retainFailedAudio"];
   recoveryRetentionDays: Settings["recoveryRetentionDays"];
   liveInsertionEnabled: Settings["liveInsertionEnabled"];
+  dictationMode: Settings["dictationMode"];
 }
 
 export interface SessionSettingsSnapshot extends SessionSettingsFields {
   schemaVersion: typeof SESSION_SETTINGS_SCHEMA_VERSION;
 }
 
-type SessionSettingsSource = Omit<SessionSettingsFields, "appProfiles" | "liveInsertionEnabled"> & {
+type SessionSettingsSource = Omit<SessionSettingsFields, "appProfiles" | "liveInsertionEnabled" | "dictationMode"> & {
   appProfiles?: AppProfile[];
   liveInsertionEnabled?: boolean;
+  dictationMode?: Settings["dictationMode"];
 };
 type Guard<T> = (value: unknown) => value is T;
 
@@ -93,6 +95,7 @@ function copyFields(source: SessionSettingsSource): SessionSettingsFields {
     retainFailedAudio: source.retainFailedAudio,
     recoveryRetentionDays: source.recoveryRetentionDays,
     liveInsertionEnabled: source.liveInsertionEnabled ?? DEFAULT_SETTINGS.liveInsertionEnabled,
+    dictationMode: source.dictationMode ?? DEFAULT_SETTINGS.dictationMode,
   };
 }
 
@@ -159,6 +162,7 @@ const isOfflineMode = oneOf<Settings["offlineMode"]>(["auto", "always-offline", 
 const isInjectionMode = oneOf<Settings["injectionMode"]>(["auto", "ax", "clipboard"]);
 const isStylePreset = oneOf<Settings["stylePreset"]>(["plain", "developer", "casual", "formal", "email"]);
 const isRetentionDays = oneOf<Settings["recoveryRetentionDays"]>([1, 3, 7, 14]);
+const isDictationMode = oneOf<Settings["dictationMode"]>(["toggle", "push-to-talk", "toggle-double"]);
 const isCorrectionSource = oneOf<NonNullable<CustomCorrection["source"]>>(["auto-suggested", "manual"]);
 
 function isCorrection(value: unknown): value is CustomCorrection {
@@ -225,5 +229,6 @@ function isSessionSettingsSnapshot(value: unknown): value is SessionSettingsSnap
     && isString(value.recordingsPath)
     && isBoolean(value.retainFailedAudio)
     && isRetentionDays(value.recoveryRetentionDays)
-    && isOptional(value.liveInsertionEnabled, isBoolean);
+    && isOptional(value.liveInsertionEnabled, isBoolean)
+    && isOptional(value.dictationMode, isDictationMode);
 }

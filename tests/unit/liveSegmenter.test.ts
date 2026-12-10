@@ -159,10 +159,58 @@ describe("LiveAudioSegmenter", () => {
     const briefPause = pushMs(segmenter, 260, 0);
     expect(briefPause.emitted).toHaveLength(1);
 
-    // Continuous uninterrupted speech for 15s hard-splits automatically.
+    // Continuous uninterrupted speech for 15s hard-splits automatically within the last 400ms search window.
     const continuous = pushMs(segmenter, LIVE_HARD_SPLIT_MS, 0.08);
     expect(continuous.emitted).toHaveLength(1);
-    expect(continuous.emitted[0]!.length).toBe(Math.round((LIVE_HARD_SPLIT_MS * SAMPLE_RATE) / 1000));
+    const maxSamples = Math.round((LIVE_HARD_SPLIT_MS * SAMPLE_RATE) / 1000);
+    const minSamples = Math.round(((LIVE_HARD_SPLIT_MS - 400) * SAMPLE_RATE) / 1000);
+    expect(continuous.emitted[0]!.length).toBeGreaterThanOrEqual(minSamples);
+    expect(continuous.emitted[0]!.length).toBeLessThanOrEqual(maxSamples);
+  });
+
+  it("hard-splits at the quietest 20ms frame in the last 400ms and carries remaining samples into the next segment", () => {
+    const segmenter = new LiveAudioSegmenter({ sampleRate: SAMPLE_RATE });
+    // 14.7s of steady voiced audio (735 frames)
+    let tag = 1;
+    const initial = pushMs(segmenter, 14_700, 0.08, tag);
+    expect(initial.emitted).toHaveLength(0);
+    tag = initial.nextTag;
+
+    // 100ms more voiced audio -> 14.80s
+    const preDip = pushMs(segmenter, 100, 0.08, tag);
+    expect(preDip.emitted).toHaveLength(0);
+    tag = preDip.nextTag;
+
+    // 20ms quiet dip (0.01) right at 14.80..14.82s
+    const dipFrame = makeTaggedFrame(tag++, 0.01);
+    expect(segmenter.pushFrame(dipFrame.samples, dipFrame.rms)).toBeNull();
+
+    // 180ms more voiced audio -> hits 15.00s hard-split!
+    const postDip = pushMs(segmenter, 180, 0.08, tag);
+    expect(postDip.emitted).toHaveLength(1);
+    const firstSegment = postDip.emitted[0]!;
+    // Cut right at end of the 20ms dip (14.82s = 237,120 samples).
+    expect(firstSegment.length).toBe(Math.round(14.82 * SAMPLE_RATE));
+
+    // Remaining 180ms was carried into the next segment and flushes cleanly with zero loss.
+    const carried = segmenter.flushRemaining();
+    expect(carried).not.toBeNull();
+    expect(carried!.length).toBe(Math.round(0.18 * SAMPLE_RATE));
+  });
+
+  it("adapts noise floor to steady loud room noise up to 0.06 RMS without emitting 15s phantom segments", () => {
+    const segmenter = new LiveAudioSegmenter({ sampleRate: SAMPLE_RATE, silenceThreshold: 0.005 });
+    // 16s of steady 0.048 RMS background hum must never trigger speech commits or hard-splits.
+    const loudHum = pushMs(segmenter, 16_000, 0.048);
+    expect(loudHum.emitted).toHaveLength(0);
+    expect(segmenter.flushRemaining()).toBeNull();
+
+    // Real speech at 0.14 RMS above that loud room noise still commits cleanly when returning to 0.048 hum.
+    const speech = pushMs(segmenter, 1_400, 0.14);
+    expect(speech.emitted).toHaveLength(0);
+    const pause = pushMs(segmenter, 700, 0.048);
+    expect(pause.emitted).toHaveLength(1);
+    expect(segmenter.flushRemaining()).toBeNull();
   });
 
   it("clears accumulated state on reset()", () => {
