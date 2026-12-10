@@ -1,3 +1,5 @@
+import type { Settings } from "@shared/types";
+
 export const MIN_WORDS_FOR_FORMATTING = 4;
 // Deadline for one formatter request, including reading its reply body.
 export const LLM_TIMEOUT_MS = 20_000;
@@ -81,6 +83,22 @@ function scriptRule(language: string | undefined, text: string): string | null {
   return null;
 }
 
+const STYLE_RULES: Readonly<Record<Exclude<Settings["stylePreset"], "plain">, string>> = {
+  developer:
+    "Style (developer): keep identifiers, camelCase, snake_case, file paths, CLI flags, and casing exactly as spoken. Do not add a trailing period after a standalone command, identifier, or file path. Never wrap words in backticks.",
+  casual:
+    "Style (casual): keep punctuation light; do not add a trailing period on a short single-sentence message (keep \"?\" and \"!\" when spoken).",
+  email:
+    "Style (email): place a spoken greeting (e.g. \"Hi Priya,\") on its own line, separate paragraphs cleanly on topic changes, and place a spoken sign-off (e.g. \"Thanks,\") on its own line.",
+  formal:
+    "Style (formal): use complete sentences and full punctuation; replace \"!\" with \".\" while keeping every spoken word unchanged.",
+};
+
+export function styleRule(style: Settings["stylePreset"] | undefined): string | null {
+  if (!style || style === "plain") return null;
+  return STYLE_RULES[style] ?? null;
+}
+
 export interface FormattingPromptInput {
   /** The user's custom prompt. Empty means Vaani's own prompt. A strict retry always uses the strict prompt. */
   customPrompt?: string;
@@ -88,15 +106,18 @@ export interface FormattingPromptInput {
   /** Cleanup is off: keep every word, stutters included. */
   literal?: boolean;
   language?: string;
+  stylePreset?: Settings["stylePreset"];
   text: string;
   fillerWords: readonly string[];
 }
 
-// System prompt for one cleanup request: the base, custom, or strict prompt, then the script rule and the filler words that apply.
-export function buildFormattingPrompt({ customPrompt, strict, literal, language, text, fillerWords }: FormattingPromptInput): string {
+// System prompt for one cleanup request: the base, custom, or strict prompt, then the style rule, script rule, and filler words that apply.
+export function buildFormattingPrompt({ customPrompt, strict, literal, language, stylePreset, text, fillerWords }: FormattingPromptInput): string {
   const base = literal ? LITERAL_FORMATTING_PROMPT : FORMATTING_PROMPT;
   const strictBase = literal ? LITERAL_STRICT_FORMATTING_PROMPT : STRICT_FORMATTING_PROMPT;
   const sections = [strict ? strictBase : customPrompt?.trim() || base];
+  const style = styleRule(stylePreset);
+  if (style) sections.push(style);
   const script = scriptRule(language, text);
   if (script) sections.push(script);
   if (fillerWords.length > 0) sections.push(`Filler words you may delete wherever they occur: ${fillerWords.join(", ")}.`);

@@ -176,7 +176,7 @@ interface CueMatch {
 }
 
 // Turns spoken numbered items into a list. "new line" and "new paragraph" stay as words, the same as in the model's output.
-function applySpokenLayout(text: string, settings: Pick<Settings, "smartPunctuation">): string {
+function applySpokenLayout(text: string, settings: Pick<Settings, "smartPunctuation"> & Partial<Pick<Settings, "stylePreset">>): string {
   const next = applyEnumerationLayout(text);
   if (!hasMultipleLines(next)) return text;
   return formatExplicitLayoutText(next, settings);
@@ -280,18 +280,19 @@ function parseOrdinal(raw: string): number | null {
   return Number.isInteger(digit) && digit > 0 ? digit : null;
 }
 
-function formatExplicitLayoutText(text: string, settings: Pick<Settings, "smartPunctuation">): string {
+function formatExplicitLayoutText(text: string, settings: Pick<Settings, "smartPunctuation"> & Partial<Pick<Settings, "stylePreset">>): string {
   return text
     .replace(/\n{3,}/g, "\n\n")
     .split(/\n{2,}/)
-    .map(paragraph => paragraph
-      .split(/\n+/)
-      .map(line => normalizeWhitespace(line))
-      .filter(Boolean)
-      .map(line => capitalizeLine(line))
-      .map(line => (settings.smartPunctuation ? applySmartPunctuation(line) : line))
-      .map(line => ensureLinePunctuation(line))
-      .join("\n"))
+    .map(paragraph => {
+      const lines = paragraph
+        .split(/\n+/)
+        .map(line => normalizeWhitespace(line))
+        .filter(Boolean)
+        .map(line => capitalizeLine(line))
+        .map(line => (settings.smartPunctuation ? applySmartPunctuation(line) : line));
+      return punctuateLines(lines, settings.stylePreset).join("\n");
+    })
     .filter(Boolean)
     .join("\n\n")
     .trim();
@@ -372,43 +373,88 @@ function isQuestionSentence(sentence: string): boolean {
 }
 
 // Ends an unterminated final sentence with "?" when it is a question, otherwise ".".
-function addFinalPunctuation(text: string): string {
+// Casual and developer presets skip adding a trailing period on single non-question sentences.
+function addFinalPunctuation(text: string, stylePreset?: Settings["stylePreset"]): string {
   // Strip a dangling list comma/semicolon so it becomes a period, not "press,.".
   const trimmed = text.trimEnd().replace(/[,;]+$/, "");
   if (!trimmed || /[.?!:…]$/.test(trimmed)) return trimmed;
   // Titles, "St." (Saint) and "vs." sit mid-sentence; suffixes like "Jr." can end one.
-  const sentence = trimmed
+  const sentences = trimmed
     .replace(/\b(Mr|Mrs|Ms|Dr|Prof|St|vs)\.(?=\s)/gi, "$1")
-    .split(/(?<=[.?!…])\s+/).pop() ?? trimmed;
-  return `${trimmed}${isQuestionSentence(sentence) ? "?" : "."}`;
+    .split(/(?<=[.?!…])\s+/);
+  const sentence = sentences.pop() ?? trimmed;
+  if (isQuestionSentence(sentence)) return `${trimmed}?`;
+  const isSingleSentence = sentences.length === 0;
+  if (isSingleSentence && (stylePreset === "casual" || stylePreset === "developer")) {
+    return trimmed;
+  }
+  return `${trimmed}.`;
 }
 
-function ensureLinePunctuation(text: string): string {
-  const trimmed = text.trimEnd().replace(/[,;]+$/, "");
+const EMAIL_SIGNOFF_RE = /^(?:thanks(?:\s+again)?|many\s+thanks|thank\s+you(?:\s+(?:very\s+much|so\s+much))?|best(?:\s+regards|\s+wishes)?|all\s+the\s+best|kind\s+regards|warm\s+regards|regards|sincerely|yours(?:\s+(?:truly|sincerely|faithfully))?|cheers|warmly|respectfully|talk\s+soon|take\s+care),$/i;
+const CAPITALIZED_NAME_LINE_RE = /^[A-Z][\p{L}\p{M}'-]*(?:\s+[A-Z][\p{L}\p{M}'-]*)?$/u;
+
+function isShortEmailCommaLine(line: string): boolean {
+  if (!line.endsWith(",") || isListLine(line)) return false;
+  const body = line.slice(0, -1).trim();
+  if (!body || /[,;]$/.test(body)) return false;
+  const wordCount = body.split(/\s+/).length;
+  return wordCount >= 1 && wordCount <= 4;
+}
+
+function isEmailSignoffNameLine(line: string, previousLine?: string, isFinalLine?: boolean): boolean {
+  if (!isFinalLine || !previousLine) return false;
+  if (!EMAIL_SIGNOFF_RE.test(previousLine.trim())) return false;
+  return CAPITALIZED_NAME_LINE_RE.test(line) && !isQuestionSentence(line);
+}
+
+function ensureLinePunctuation(
+  text: string,
+  stylePreset?: Settings["stylePreset"],
+  options?: { previousLine?: string; isFinalLine?: boolean },
+): string {
+  const rawTrimmed = text.trimEnd();
+  if (stylePreset === "email" && isShortEmailCommaLine(rawTrimmed)) {
+    return rawTrimmed;
+  }
+
+  const trimmed = rawTrimmed.replace(/[,;]+$/, "");
   if (!trimmed || isListLine(trimmed)) {
     return trimmed;
   }
 
-  return addFinalPunctuation(trimmed);
+  if (stylePreset === "email" && isEmailSignoffNameLine(trimmed, options?.previousLine, options?.isFinalLine)) {
+    return trimmed;
+  }
+
+  return addFinalPunctuation(trimmed, stylePreset);
+}
+
+function punctuateLines(lines: readonly string[], stylePreset?: Settings["stylePreset"]): string[] {
+  return lines.map((line, index) => (line
+    ? ensureLinePunctuation(line, stylePreset, {
+      previousLine: index > 0 ? lines[index - 1] : undefined,
+      isFinalLine: index === lines.length - 1,
+    })
+    : line));
 }
 
 function formatPlainParagraph(text: string, settings: Settings): string {
   const normalized = normalizeWhitespace(text);
   const capitalized = capitalizeSentences(normalized);
   const punctuated = settings.smartPunctuation ? applySmartPunctuation(capitalized) : capitalized;
-  return ensureLinePunctuation(punctuated);
+  return ensureLinePunctuation(punctuated, settings.stylePreset);
 }
 
 function formatLineBlock(text: string, settings: Settings): string {
   const lines = text
     .split(/\r?\n/)
     .map(line => normalizeWhitespace(line))
-    .filter((line, index, lines) => line.length > 0 || (index > 0 && index < lines.length - 1))
+    .filter((line, index, all) => line.length > 0 || (index > 0 && index < all.length - 1))
     .map(line => (line ? capitalizeLine(capitalizeSaint(line)) : line))
-    .map(line => (settings.smartPunctuation ? applySmartPunctuation(line) : line))
-    .map(line => (line ? ensureLinePunctuation(line) : line));
+    .map(line => (settings.smartPunctuation ? applySmartPunctuation(line) : line));
 
-  return lines.join("\n");
+  return punctuateLines(lines, settings.stylePreset).join("\n");
 }
 
 function isListBlock(text: string): boolean {
@@ -422,7 +468,9 @@ function isListBlock(text: string): boolean {
 function formatParagraphBlock(text: string, settings: Settings): string {
   const normalized = normalizeLineWhitespace(text);
   if (!normalized) return "";
-  if (isListBlock(normalized)) return formatLineBlock(normalized, settings);
+  if (isListBlock(normalized) || settings.stylePreset === "email") {
+    return formatLineBlock(normalized, settings);
+  }
 
   const reflowed = normalized
     .split(/\r?\n/)
@@ -629,7 +677,7 @@ export function cleanupText({ rawText, settings, trace, skipCorrections = false,
   const capitalized = capitalizeSentences(numbered);
   const punctuated = settings.smartPunctuation ? applySmartPunctuation(capitalized) : capitalized;
 
-  return applySpokenLayout(normalizeWhitespace(addFinalPunctuation(punctuated)), settings);
+  return applySpokenLayout(normalizeWhitespace(addFinalPunctuation(punctuated, settings.stylePreset)), settings);
 }
 
 // Deterministic formatting without requiring full Settings — used as LLM fallback.
