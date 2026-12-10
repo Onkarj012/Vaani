@@ -153,7 +153,7 @@ function successRows(traces) {
 
 const SECOND_ATTEMPT_LABELS = ["key/auth", "network/timeout", "low confidence ≤2 s", "low confidence >2 s", "other"];
 const SHORT_CLIP_SECONDS = 2.0;
-const AUTH_ERROR_PATTERN = /401|403|auth|invalid api key|incorrect api key/i;
+const AUTH_ERROR_PATTERN = /401|403|unauthorized|auth|invalid api key|incorrect api key|rejected the api key|api key.*rejected/i;
 const NETWORK_ERROR_PATTERN = /timeout|timed out|network|fetch failed|econn|did not answer in time/i;
 const NETWORK_ERROR_CLASSES = new Set(["timeout", "transient_network"]);
 
