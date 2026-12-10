@@ -12,6 +12,14 @@ Entry format:
 
 ---
 
+## 2026-12-10 — No-speech retries require all segments to read ≥0.6 when per-segment scores exist, and skip clearly voiced 5+ word transcripts with avgLogprob > -1.0.
+- rejected: Relying on the max segment `no_speech_prob` alone, or disabling `provider-no-speech-probability` retries globally.
+- why: Real voiced multi-segment recordings with a silent tail (e.g. `[0, 0, 0, 0, 0, 0.93]`) and clearly voiced full sentences with noisy single-segment `no_speech_prob` (`0.76–0.85`) triggered false fallbacks, while short/quiet/low-logprob clips and silence hallucinations still need retries.
+- source: T3 thread "10adde37-4cb2-4f21-9360-cf82381ee440"
+- status: active
+
+---
+
 ## 2026-12-09 — Live STT no longer falls back to the second provider for ≤2 s clips with ≤4 words that failed only on confidence; errors still fall back.
 - rejected: Keeping unconditional low-confidence fallback for short clips, or disabling low-confidence fallback for all clips.
 - why: 19 of 200 live traces hit low-confidence fallback on short clips; 18 of 19 failed on the fallback (15 "No speech detected", 3 402), adding 1.5-3.1 s of wasted wait while keeping full-length fallback for long low-confidence clips.
