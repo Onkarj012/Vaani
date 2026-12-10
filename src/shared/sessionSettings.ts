@@ -31,13 +31,17 @@ export interface SessionSettingsFields {
   recordingsPath: Settings["recordingsPath"];
   retainFailedAudio: Settings["retainFailedAudio"];
   recoveryRetentionDays: Settings["recoveryRetentionDays"];
+  liveInsertionEnabled: Settings["liveInsertionEnabled"];
 }
 
 export interface SessionSettingsSnapshot extends SessionSettingsFields {
   schemaVersion: typeof SESSION_SETTINGS_SCHEMA_VERSION;
 }
 
-type SessionSettingsSource = Omit<SessionSettingsFields, "appProfiles"> & { appProfiles?: AppProfile[] };
+type SessionSettingsSource = Omit<SessionSettingsFields, "appProfiles" | "liveInsertionEnabled"> & {
+  appProfiles?: AppProfile[];
+  liveInsertionEnabled?: boolean;
+};
 type Guard<T> = (value: unknown) => value is T;
 
 export function captureSessionSettings(settings: Settings): SessionSettingsSnapshot {
@@ -88,6 +92,7 @@ function copyFields(source: SessionSettingsSource): SessionSettingsFields {
     recordingsPath: source.recordingsPath,
     retainFailedAudio: source.retainFailedAudio,
     recoveryRetentionDays: source.recoveryRetentionDays,
+    liveInsertionEnabled: source.liveInsertionEnabled ?? DEFAULT_SETTINGS.liveInsertionEnabled,
   };
 }
 
@@ -219,5 +224,6 @@ function isSessionSettingsSnapshot(value: unknown): value is SessionSettingsSnap
     && isBoolean(value.saveRecordings)
     && isString(value.recordingsPath)
     && isBoolean(value.retainFailedAudio)
-    && isRetentionDays(value.recoveryRetentionDays);
+    && isRetentionDays(value.recoveryRetentionDays)
+    && isOptional(value.liveInsertionEnabled, isBoolean);
 }

@@ -463,6 +463,7 @@ export interface Settings {
   contextAwarenessEnabled: boolean;
   micDeviceId?: string;
   preWarmMic: boolean;
+  liveInsertionEnabled: boolean;
   captureBackend: CaptureBackend;
   captureProcessing: CaptureProcessing;
   stylePreset: "plain" | "developer" | "casual" | "formal" | "email";
@@ -525,6 +526,13 @@ export interface RecorderSubmission {
   captureSettings?: CaptureTrackSettings;
 }
 
+export interface RecorderLiveSegmentSubmission {
+  sessionId: string;
+  segmentIndex: number;
+  clip: AudioClip;
+  captureSettings?: CaptureTrackSettings;
+}
+
 export interface RecorderFailure {
   sessionId: string;
   message: string;
@@ -542,6 +550,7 @@ export interface RecorderSuspensionAck {
 export interface RecorderConfig {
   micDeviceId?: string;
   preWarmMic: boolean;
+  liveInsertionEnabled?: boolean;
   captureBackend?: CaptureBackend;
   captureProcessing?: CaptureProcessing;
 }
@@ -634,6 +643,7 @@ declare global {
       onPauseCapture: (cb: (payload: RecorderCommand) => void) => () => void;
       onResumeCapture: (cb: (payload: RecorderCommand) => void) => () => void;
       submitAudioClip: (payload: RecorderSubmission) => Promise<void>;
+      submitLiveSegment: (payload: RecorderLiveSegmentSubmission) => Promise<void>;
       reportRecorderReady: () => Promise<void>;
       reportRecorderStarted: (sessionId: string) => Promise<void>;
       reportAudioFrame: (frame: AudioVisualFrame) => Promise<void>;

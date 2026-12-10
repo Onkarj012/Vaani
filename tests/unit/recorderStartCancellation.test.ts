@@ -35,6 +35,7 @@ async function loadRecorder(prepareInput: () => Promise<number | null>, closeCon
     reportRecorderFailure: async () => {},
     reportRecorderSuspended: async () => {},
     submitAudioClip: vi.fn(async (_payload: { sessionId: string; clip: AudioClip }) => {}),
+    submitLiveSegment: vi.fn(async () => {}),
     prepareRecordingInput: vi.fn(prepareInput),
     restoreRecordingInput: vi.fn(async () => true),
     listAudioInputDevices: async () => [{ uid: "built-in", name: "Built-in Microphone", transportType: "built-in", isPhysical: true }],

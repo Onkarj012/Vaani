@@ -454,6 +454,7 @@ async function bootstrap(): Promise<void> {
   const rendererRecorder = new RecorderWindowController(() => ({
     micDeviceId: settings.get().micDeviceId,
     preWarmMic: settings.get().preWarmMic,
+    liveInsertionEnabled: settings.get().liveInsertionEnabled,
     captureBackend: settings.get().captureBackend,
     captureProcessing: settings.get().captureProcessing,
   }));
@@ -476,6 +477,7 @@ async function bootstrap(): Promise<void> {
     () => ({
       micDeviceId: settings.get().micDeviceId,
       preWarmMic: settings.get().preWarmMic,
+      liveInsertionEnabled: settings.get().liveInsertionEnabled,
       captureBackend: settings.get().captureBackend,
       captureProcessing: settings.get().captureProcessing,
     }),
@@ -496,6 +498,7 @@ async function bootstrap(): Promise<void> {
     () => ({
       micDeviceId: settings.get().micDeviceId,
       preWarmMic: settings.get().preWarmMic,
+      liveInsertionEnabled: settings.get().liveInsertionEnabled,
       captureBackend: settings.get().captureBackend,
       captureProcessing: settings.get().captureProcessing,
     }),
@@ -613,10 +616,11 @@ async function bootstrap(): Promise<void> {
       }
       if ("capsuleDesign" in patch && patch.capsuleDesign) overlayController?.setCapsuleDesign(patch.capsuleDesign);
       if ("showInDock" in patch) syncAppPresentation();
-      if ("micDeviceId" in patch || "preWarmMic" in patch || "captureBackend" in patch || "captureProcessing" in patch) {
+      if ("micDeviceId" in patch || "preWarmMic" in patch || "liveInsertionEnabled" in patch || "captureBackend" in patch || "captureProcessing" in patch) {
         recorderController?.updateConfig({
           micDeviceId: settings.get().micDeviceId,
           preWarmMic: settings.get().preWarmMic,
+          liveInsertionEnabled: settings.get().liveInsertionEnabled,
           captureBackend: settings.get().captureBackend,
           captureProcessing: settings.get().captureProcessing,
         });

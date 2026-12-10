@@ -4,6 +4,7 @@ export const enum IpcChannel {
   GetDictationState = "dictation:get-state",
   AudioLevel = "dictation:audio-level",
   SubmitAudioClip = "dictation:submit-audio",
+  RECORDER_LIVE_SEGMENT = "recorder:live-segment",
   RecorderReady = "dictation:recorder-ready",
   RecorderStarted = "dictation:recorder-started",
   ReportAudioFrame = "dictation:report-audio-frame",

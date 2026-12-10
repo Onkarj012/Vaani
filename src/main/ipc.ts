@@ -17,6 +17,7 @@ import type {
   ProviderKeyValidation,
   RecorderFailure,
   CaptureTrackSettings,
+  RecorderLiveSegmentSubmission,
   RecorderSubmission,
   RecorderSuspensionAck,
   Settings,
@@ -251,6 +252,7 @@ const SETTINGS_VALIDATORS: { [K in keyof Required<Settings>]: (value: unknown) =
   contextAwarenessEnabled: (value) => typeof value === "boolean",
   micDeviceId: (value) => value === undefined || isBoundedString(value, MAX_SHORT_TEXT_LENGTH),
   preWarmMic: (value) => typeof value === "boolean",
+  liveInsertionEnabled: (value) => typeof value === "boolean",
   captureBackend: (value) => isOneOf(value, ["native", "renderer"]),
   captureProcessing: (value) => isOneOf(value, ["default", "unprocessed"]),
   stylePreset: (value) => isOneOf(value, ["plain", "developer", "casual", "formal", "email"]),
@@ -308,6 +310,17 @@ function isRecorderSubmission(value: unknown): value is RecorderSubmission {
       && hasOnlyKeys(value.tailMetrics, ["lastFrameAfterStopMs", "trailingRms"])
       && isFiniteNumberInRange(value.tailMetrics.lastFrameAfterStopMs, -MAX_AUDIO_DURATION_SECONDS * 1000, 5_000)
       && isFiniteNumberInRange(value.tailMetrics.trailingRms, 0, 1)))
+    && (value.captureSettings === undefined || isCaptureTrackSettings(value.captureSettings));
+}
+
+function isRecorderLiveSegmentSubmission(value: unknown): value is RecorderLiveSegmentSubmission {
+  return isRecord(value)
+    && hasOnlyKeys(value, ["sessionId", "segmentIndex", "clip", "captureSettings"])
+    && isBoundedString(value.sessionId, MAX_ID_LENGTH, false)
+    && typeof value.segmentIndex === "number"
+    && Number.isSafeInteger(value.segmentIndex)
+    && value.segmentIndex >= 0
+    && isAudioClip(value.clip)
     && (value.captureSettings === undefined || isCaptureTrackSettings(value.captureSettings));
 }
 
@@ -394,7 +407,7 @@ async function openPermissionSettings(permission: keyof PermissionStatus): Promi
 
 export interface RegisterIpcHandlersOptions {
   mainWindow: IpcWindow | null;
-  dictation: Pick<DictationService, "getState" | "getTrace" | "getActiveSessionForLifecycle" | "reinjectEntry" | "retryEntry" | "copyRecoveryEntry" | "retryRecoveryTranscription" | "retryRecoveryFormatting" | "useRawRecoveryTranscript" | "retryRecoveryInsertion" | "exportBugReport" | "showDictionarySuggestions" | "purgeAutoSuggestedCorrections" | "submitAudioClip" | "reportRecorderReady" | "reportRecorderStarted" | "updateAudioLevel" | "handleRecorderFailure" | "demoTranscribe" | "navigateToHistoryEntry" | "pauseRecording" | "resumeRecording">;
+  dictation: Pick<DictationService, "getState" | "getTrace" | "getActiveSessionForLifecycle" | "reinjectEntry" | "retryEntry" | "copyRecoveryEntry" | "retryRecoveryTranscription" | "retryRecoveryFormatting" | "useRawRecoveryTranscript" | "retryRecoveryInsertion" | "exportBugReport" | "showDictionarySuggestions" | "purgeAutoSuggestedCorrections" | "submitAudioClip" | "submitLiveSegment" | "reportRecorderReady" | "reportRecorderStarted" | "updateAudioLevel" | "handleRecorderFailure" | "demoTranscribe" | "navigateToHistoryEntry" | "pauseRecording" | "resumeRecording">;
   history: Pick<HistoryStore, "getAll" | "getById" | "updateById" | "getLatest" | "delete" | "clear">;
   settings: Pick<SettingsStore, "get" | "update" | "flush" | "saveBlockedReason">;
   hotkeys: Pick<HotkeyManager, "isPrimaryHotkeyActive" | "isHandsFree" | "reregister" | "setCaptureActive" | "stopFromMenu">;
@@ -755,6 +768,11 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
     if (!isRecorderSubmission(payload)) return undefined;
     return dictation.submitAudioClip(payload);
   });
+  ipcMain.handle(IpcChannel.RECORDER_LIVE_SEGMENT, (event, payload: unknown) => {
+    requireAllowedSender(event, [recorder?.getWindow()]);
+    if (!isRecorderLiveSegmentSubmission(payload)) return undefined;
+    return dictation.submitLiveSegment(payload);
+  });
   ipcMain.handle(IpcChannel.RecorderReady, (event) => {
     requireAllowedSender(event, [recorder?.getWindow()]);
     recorder?.markReady();
@@ -794,6 +812,7 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
     return {
       micDeviceId: settings.get().micDeviceId,
       preWarmMic: settings.get().preWarmMic,
+      liveInsertionEnabled: settings.get().liveInsertionEnabled,
       captureBackend: settings.get().captureBackend,
       captureProcessing: settings.get().captureProcessing,
     };

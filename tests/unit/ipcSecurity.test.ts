@@ -83,6 +83,7 @@ describe("IPC security boundaries", () => {
     showDictionarySuggestions: vi.fn(),
     purgeAutoSuggestedCorrections: vi.fn(() => DEFAULT_SETTINGS),
     submitAudioClip: vi.fn(),
+    submitLiveSegment: vi.fn(),
     reportRecorderReady: vi.fn(),
     reportRecorderStarted: vi.fn(),
     updateAudioLevel: vi.fn(),
@@ -207,6 +208,37 @@ describe("IPC security boundaries", () => {
     await handler?.({ sender: recorderSender }, payload);
     expect(dictation.submitAudioClip).toHaveBeenCalledWith(payload);
     expect(() => handler?.({ sender: mainSender }, payload)).toThrow("Unauthorized IPC sender");
+  });
+
+  it("validates recorder live segment payloads and rejects unauthorized senders", async () => {
+    const handler = invokeHandlers.get(IpcChannel.RECORDER_LIVE_SEGMENT);
+    const clip = { pcmData: [0, 0.5], sampleRate: 16_000, durationSeconds: 0.000125, rmsFrames: [0.25] };
+    const validPayload = { sessionId: "session-1", segmentIndex: 0, clip, captureSettings: { echoCancellation: true } };
+
+    await handler?.({ sender: recorderSender }, validPayload);
+    expect(dictation.submitLiveSegment).toHaveBeenCalledWith(validPayload);
+    expect(() => handler?.({ sender: mainSender }, validPayload)).toThrow("Unauthorized IPC sender");
+
+    const submitLive = vi.mocked(dictation.submitLiveSegment);
+    submitLive.mockClear();
+    // Negative, float, missing sessionId, and invalid clip must all be dropped.
+    await handler?.({ sender: recorderSender }, { sessionId: "session-1", segmentIndex: -1, clip });
+    await handler?.({ sender: recorderSender }, { sessionId: "session-1", segmentIndex: 1.5, clip });
+    await handler?.({ sender: recorderSender }, { sessionId: "", segmentIndex: 0, clip });
+    await handler?.({ sender: recorderSender }, { sessionId: "session-1", segmentIndex: 0, clip: { ...clip, pcmData: [] } });
+    expect(submitLive).not.toHaveBeenCalled();
+  });
+
+  it("validates liveInsertionEnabled in UpdateSettings and exposes it in GetRecorderConfig", async () => {
+    await invokeHandlers.get(IpcChannel.UpdateSettings)?.({ sender: mainSender }, { liveInsertionEnabled: true });
+    expect(settings.update).toHaveBeenCalledWith({ liveInsertionEnabled: true });
+
+    vi.mocked(settings.update).mockClear();
+    await invokeHandlers.get(IpcChannel.UpdateSettings)?.({ sender: mainSender }, { liveInsertionEnabled: "yes" });
+    expect(settings.update).not.toHaveBeenCalled();
+
+    const config = await invokeHandlers.get(IpcChannel.GetRecorderConfig)?.({ sender: recorderSender });
+    expect(config).toMatchObject({ liveInsertionEnabled: false });
   });
 
   it("drops recorder submissions whose capture settings are not boolean flags", async () => {
