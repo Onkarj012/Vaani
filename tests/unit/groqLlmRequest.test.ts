@@ -8,7 +8,7 @@ describe("GroqLlmProvider direct fetch", () => {
     vi.unstubAllGlobals();
   });
 
-  it("includes low reasoning effort for reasoning models and omits it for Llama 4 Scout", async () => {
+  it("includes low reasoning effort for reasoning models and omits it for Qwen 3.8 27B", async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({
       choices: [{ message: { content: "We ship the release to production on Tuesday." } }],
     }), { status: 200 }));
@@ -29,7 +29,7 @@ describe("GroqLlmProvider direct fetch", () => {
     fetchMock.mockClear();
     await GroqLlmProvider.format("we ship the release to production on Tuesday", {
       apiKey: "gsk-test",
-      model: "meta-llama/llama-4-scout-17b-16e-instruct",
+      model: "qwen/qwen3.8-27b",
       fillerWords: [],
     });
 
