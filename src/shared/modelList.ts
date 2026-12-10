@@ -77,6 +77,10 @@ export const MODEL_ENTRIES: readonly ModelEntry[] = [
     price: { unit: "1M tokens", amount: 0.15, outputAmount: 0.6 }, acceptsVocabularyHints: false, isReasoning: true, isHiddenFallback: false,
   },
   {
+    role: "cleanup", provider: "groq-llm", modelId: "qwen/qwen3.8-27b", displayName: "Qwen 3.8 27B (Fast)",
+    price: { unit: "1M tokens", amount: 0.8, outputAmount: 4.0 }, acceptsVocabularyHints: false, isReasoning: false, isHiddenFallback: false,
+  },
+  {
     role: "cleanup", provider: "openai-llm", modelId: "gpt-6-luna", displayName: "GPT-6 Luna",
     price: { unit: "1M tokens", amount: 0.05, outputAmount: 0.25 }, acceptsVocabularyHints: false, isReasoning: false, isHiddenFallback: false,
   },

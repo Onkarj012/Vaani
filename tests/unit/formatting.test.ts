@@ -1,216 +1,125 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_SETTINGS } from "@shared/defaults";
+import { TranscriptionService } from "@main/transcription";
 
-const createCompletionMock = vi.fn();
-const groqConstructorMock = vi.fn(() => ({
-  chat: {
-    completions: {
-      create: createCompletionMock
-    }
-  }
-}));
+function jsonFetchResponse(content: string): Response {
+  return new Response(JSON.stringify({
+    choices: [{ message: { content } }],
+  }), { status: 200 });
+}
 
-vi.mock("groq-sdk", () => ({
-  default: groqConstructorMock
-}));
+async function formatTranscriptWithGroq(apiKey: string, rawText: string): Promise<string> {
+  const service = new TranscriptionService(() => ({
+    ...DEFAULT_SETTINGS,
+    formattingProvider: "groq-llm",
+    groqApiKey: apiKey,
+  }));
+  return service.formatTranscript(rawText);
+}
 
 describe("formatTranscript", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
-    createCompletionMock.mockReset();
-    groqConstructorMock.mockClear();
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("skips the LLM call for text shorter than the minimum word count", async () => {
-    const { formatTranscript } = await import("@main/formatting");
-
-    const result = await formatTranscript("test-key", "Hello world.");
+    const result = await formatTranscriptWithGroq("test-key", "Hello world.");
 
     expect(result).toBe("Hello world.");
-    expect(groqConstructorMock).not.toHaveBeenCalled();
-    expect(createCompletionMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("rejects list numbers the speaker never said, matching the service's final guard", async () => {
-    createCompletionMock.mockResolvedValue({
-      choices: [
-        {
-          message: {
-            content: "There are a few things about my project that I need. It is as follows the checklist.\n\n1. Keep UI\n2. Fix transcription\n3. And change the AI prompt"
-          }
-        }
-      ]
-    });
+    fetchMock.mockImplementation(async () => jsonFetchResponse(
+      "There are a few things about my project that I need. It is as follows the checklist.\n\n1. Keep UI\n2. Fix transcription\n3. And change the AI prompt",
+    ));
 
-    const { formatTranscript } = await import("@main/formatting");
     const rawText = "There are a few things about my project that I need. It is as follows the checklist. Keep UI, fix transcription, and change the AI prompt.";
-    const result = await formatTranscript("test-key", rawText);
+    const result = await formatTranscriptWithGroq("test-key", rawText);
 
     // Added numbers with no spoken cue are added words. The strict retry gets the same reply, so the text stays as spoken.
     expect(result).toBe(rawText);
-    expect(createCompletionMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("formats cue-driven list text through the chat model", async () => {
-    createCompletionMock.mockResolvedValue({
-      choices: [
-        {
-          message: {
-            content: "Project checklist:\n\n1. Fix transcription.\n2. Improve API prompt."
-          }
-        }
-      ]
-    });
+    fetchMock.mockResolvedValueOnce(jsonFetchResponse("Project checklist:\n\n1. Fix transcription.\n2. Improve API prompt."));
 
-    const { formatTranscript } = await import("@main/formatting");
-    const result = await formatTranscript("test-key", "Project checklist. Number 1. Fix transcription. Number 2. Improve API prompt.");
+    const result = await formatTranscriptWithGroq("test-key", "Project checklist. Number 1. Fix transcription. Number 2. Improve API prompt.");
 
     expect(result).toBe("Project checklist:\n\n1. Fix transcription.\n2. Improve API prompt.");
-    expect(createCompletionMock).toHaveBeenCalledTimes(1);
-    expect(createCompletionMock).toHaveBeenCalledWith(
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(body.messages).toEqual(expect.arrayContaining([
       expect.objectContaining({
-        messages: expect.arrayContaining([
-          expect.objectContaining({
-            role: "user",
-            content: expect.stringContaining("<transcript>\nProject checklist. Number 1. Fix transcription. Number 2. Improve API prompt.\n</transcript>")
-          })
-        ])
+        role: "user",
+        content: expect.stringContaining("<transcript>\nProject checklist. Number 1. Fix transcription. Number 2. Improve API prompt.\n</transcript>"),
       }),
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
+    ]));
   });
 
   it("falls back to raw text when the LLM response is empty", async () => {
-    createCompletionMock.mockResolvedValue({
-      choices: [
-        {
-          message: {
-            content: ""
-          }
-        }
-      ]
-    });
+    fetchMock.mockResolvedValueOnce(jsonFetchResponse(""));
 
-    const { formatTranscript } = await import("@main/formatting");
     const rawText = "Shopping list. Bullet point. Apple. Bullet point. Bread.";
-    const result = await formatTranscript("test-key", rawText);
+    const result = await formatTranscriptWithGroq("test-key", rawText);
 
     expect(result).toBe(rawText);
   });
 
   it("retries with a stricter prompt when the first pass drops context", async () => {
-    createCompletionMock
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: "Project Checklist\n\n1. Fixed transcription\n2. Improved prompt\n3. Leave UI"
-            }
-          }
-        ]
-      })
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: "I have some project checklist. The items are as follows.\n\n1. Fixed transcription\n2. Improved prompt\n3. Leave UI"
-            }
-          }
-        ]
-      });
+    fetchMock
+      .mockResolvedValueOnce(jsonFetchResponse("Project Checklist\n\n1. Fixed transcription\n2. Improved prompt\n3. Leave UI"))
+      .mockResolvedValueOnce(jsonFetchResponse("I have some project checklist. The items are as follows.\n\n1. Fixed transcription\n2. Improved prompt\n3. Leave UI"));
 
-    const { formatTranscript } = await import("@main/formatting");
     const rawText = "I have some project checklist. The items are as follows. Fixed transcription, improved prompt, leave UI.";
-    const result = await formatTranscript("test-key", rawText);
+    const result = await formatTranscriptWithGroq("test-key", rawText);
 
     // The retry still adds unspoken list numbers, so it is rejected too.
     expect(result).toBe(rawText);
-    expect(createCompletionMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("falls back to raw text when the formatter answers like an assistant", async () => {
-    createCompletionMock
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: "I'll review the transcript. Please provide the raw transcript, and I'll format it according to the rules."
-            }
-          }
-        ]
-      })
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: "I'll review the transcript. Please provide the raw transcript, and I'll format it according to the rules."
-            }
-          }
-        ]
-      });
+    fetchMock.mockImplementation(async () => jsonFetchResponse(
+      "I'll review the transcript. Please provide the raw transcript, and I'll format it according to the rules.",
+    ));
 
-    const { formatTranscript } = await import("@main/formatting");
     const rawText = "I got the formatting working. However, there is a problem. I didn't just say project checklist at start.";
-    const result = await formatTranscript("test-key", rawText);
+    const result = await formatTranscriptWithGroq("test-key", rawText);
 
     expect(result).toBe(rawText);
-    expect(createCompletionMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("rejects assistant-style replies that start with 'I will format'", async () => {
-    createCompletionMock
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: "I will format the transcript as requested. Please provide the raw transcript."
-            }
-          }
-        ]
-      })
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: "I will format the transcript as requested. Please provide the raw transcript."
-            }
-          }
-        ]
-      });
+    fetchMock.mockImplementation(async () => jsonFetchResponse(
+      "I will format the transcript as requested. Please provide the raw transcript.",
+    ));
 
-    const { formatTranscript } = await import("@main/formatting");
     const rawText = "A few bugs that are still not resolved. Number 1. The text is not formatted correctly.";
-    const result = await formatTranscript("test-key", rawText);
+    const result = await formatTranscriptWithGroq("test-key", rawText);
 
     expect(result).toBe(rawText);
-    expect(createCompletionMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("falls back to raw text when the formatter invents a large template", async () => {
     const hallucinated = "Checklist\n----------\n\n1. Review project timeline\n2. Meet with team to discuss progress\n3. Update project management software\n4. Conduct quality assurance testing\n5. Launch project";
-    createCompletionMock
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: hallucinated
-            }
-          }
-        ]
-      })
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: hallucinated
-            }
-          }
-        ]
-      });
+    fetchMock.mockImplementation(async () => jsonFetchResponse(hallucinated));
 
-    const { formatTranscript } = await import("@main/formatting");
     const rawText = "There is a few things about my project that I need. It is as following the checklist. Keep UI, fix transcription, and change the AI prompt.";
-    const result = await formatTranscript("test-key", rawText);
+    const result = await formatTranscriptWithGroq("test-key", rawText);
 
     expect(result).toBe(rawText);
-    expect(createCompletionMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

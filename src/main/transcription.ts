@@ -5,13 +5,15 @@ import { getProviderRegistry } from "./providers";
 import { defaultModelFor } from "@shared/modelList";
 import type { FormattingProvider, TranscriptionProvider } from "./providers/types";
 import { formatterErrorReason } from "./providers/types";
-import { buildFormattingPrompt, EMPTY_REPLY_REASON, NO_API_KEY_REASON, NO_PROVIDER_REASON, OFFLINE_REASON, FORMATTER_KEY_REJECTED_REASON } from "./providers/formatting-constants";
+import { ALREADY_CLEAN_REASON, buildFormattingPrompt, EMPTY_REPLY_REASON, NO_API_KEY_REASON, NO_PROVIDER_REASON, OFFLINE_REASON, FORMATTER_KEY_REJECTED_REASON } from "./providers/formatting-constants";
 import { CredentialsStore } from "./store/credentials";
 import { debug, warn } from "@main/log";
 import { judgeFormatterReply, stripReasoningBlocks } from "@shared/contentGuard";
 import { dropScratchedSentences } from "@shared/scratchThat";
 import { createCancellationScope, isAbortError, throwIfAborted } from "@main/cancellation";
 import { formatterDropWords, removeSpeechNoise } from "./text/cleanup";
+import { splitForFormatting } from "./text/formatChunks";
+import { isAlreadyClean } from "./text/formatSkip";
 import { warmOpenRouterConnection } from "./providers/openrouter/client";
 import { warmGroqConnection } from "./providers/groq/groqStt";
 
@@ -157,11 +159,11 @@ export class TranscriptionService {
     private readonly credentials?: CredentialsStore
   ) {}
 
-  // Opens the OpenRouter connection while the recording tail drains, when either stage will use it.
+  // Opens the Groq or OpenRouter connection while the recording tail drains, when either stage will use it.
   warmUp(): void {
     const settings = this.settingsProvider();
     if (settings.offlineMode === "always-offline") return;
-    if (settings.transcriptionProvider === "groq") warmGroqConnection();
+    if (settings.transcriptionProvider === "groq" || settings.formattingProvider === "groq-llm") warmGroqConnection();
     if (settings.transcriptionProvider === "openrouter" || settings.formattingProvider === "openrouter") warmOpenRouterConnection();
   }
 
@@ -380,7 +382,7 @@ export class TranscriptionService {
       const apiKey = configuredApiKey ?? (this.credentials ? await this.resolveApiKey(this.settingsProvider(), llmId) : null);
       if (provider.requiresApiKey && !apiKey) return skippedFormat(fallback, NO_API_KEY_REASON);
       throwIfTranscriptionDeadlineExceeded(options?.deadlineAt, scope.signal);
-      const result = await this.formatTranscriptBlocks(rawText, provider, apiKey ?? "", settings, options?.language ?? settings.language, scope.signal);
+      const result = await this.formatTranscriptBlocks(rawText, provider, apiKey ?? "", settings, options?.language ?? settings.language, scope.signal, options?.deadlineAt);
       throwIfTranscriptionDeadlineExceeded(options?.deadlineAt, scope.signal);
       return result;
     } catch (error) {
@@ -399,16 +401,33 @@ export class TranscriptionService {
     settings: Settings,
     language: string,
     signal: AbortSignal,
+    deadlineAt?: number,
   ): Promise<FormatTranscriptTraceResult> {
     // Withdrawn sentences go first, so a "Scratch that." in its own paragraph still drops the sentence before it.
     const spoken = settings.cleanupEnabled ? dropScratchedSentences(rawText) : rawText;
+    if (
+      settings.cleanupEnabled
+      && !settings.customPrompt?.trim()
+      && !hasParagraphBreak(spoken)
+      && isAlreadyClean(spoken, formatterDropWords(settings))
+    ) {
+      return skippedFormat(fallbackText(spoken, settings), ALREADY_CLEAN_REASON);
+    }
+
     if (!hasParagraphBreak(spoken)) {
-      return this.formatTranscriptBlock(spoken, provider, apiKey, settings, language, signal);
+      const chunks = splitForFormatting(spoken);
+      if (chunks.length === 1) {
+        return this.formatTranscriptBlock(chunks[0]!, provider, apiKey, settings, language, signal, deadlineAt);
+      }
+      throwIfAborted(signal);
+      const chunkResults = await Promise.all(
+        chunks.map((chunk) => this.formatTranscriptBlock(chunk, provider, apiKey, settings, language, signal, deadlineAt)),
+      );
+      return aggregateFormatResults(joinFormattedChunks(chunkResults.map((result) => result.text)), chunkResults);
     }
 
     const parts = splitParagraphParts(spoken);
     const formattedParts: string[] = [];
-    const missingWords: string[] = [];
     const blockResults: FormatTranscriptTraceResult[] = [];
     let keyRejected = false;
 
@@ -423,43 +442,18 @@ export class TranscriptionService {
       // A rejected key fails every later paragraph too, so keep the rest unformatted instead of waiting on them.
       if (keyRejected) { formattedParts.push(fallbackText(text, settings)); continue; }
       throwIfAborted(signal);
-      const result = await this.formatTranscriptBlock(text, provider, apiKey, settings, language, signal);
-      if (result.formatterStatusReason === FORMATTER_KEY_REJECTED_REASON) keyRejected = true;
-      blockResults.push(result);
-      formattedParts.push(result.text.trim());
-      if (result.contentGuardVerdict?.missingWords) missingWords.push(...result.contentGuardVerdict.missingWords);
+      const chunks = splitForFormatting(text);
+      const chunkResults = await Promise.all(
+        chunks.map((chunk) => this.formatTranscriptBlock(chunk, provider, apiKey, settings, language, signal, deadlineAt)),
+      );
+      if (chunkResults.some((result) => result.formatterStatusReason === FORMATTER_KEY_REJECTED_REASON)) {
+        keyRejected = true;
+      }
+      blockResults.push(...chunkResults);
+      formattedParts.push(joinFormattedChunks(chunkResults.map((result) => result.text)));
     }
 
-    const usedFallback = blockResults.some(r => r.formatterUsed === "guard-fallback");
-    // A failed or rejected block sets the trace status, so one bad paragraph is never hidden behind a good one.
-    const summary = blockResults.find(r => r.formatterStatusReason === FORMATTER_KEY_REJECTED_REASON)
-      ?? blockResults.find(r => r.formatterStatus === "failed" || r.formatterStatus === "rejected")
-      ?? blockResults.find(r => r.formatterUsed === "llm")
-      ?? blockResults[0];
-    // Only a ran aggregate counts as LLM output; a failed or rejected paragraph makes the whole result unformatted.
-    const aggregateRan = summary?.formatterStatus === "ran";
-    const partiallyFormatted = !aggregateRan && blockResults.some(r => r.formatterStatus === "ran") ? true : undefined;
-    const text = formattedParts.join("").trim();
-
-    if (usedFallback) {
-      return {
-        text,
-        formatterUsed: "guard-fallback",
-        formatterStatus: summary?.formatterStatus,
-        formatterStatusReason: summary?.formatterStatusReason,
-        contentGuardVerdict: { passed: false, missingWords },
-        partiallyFormatted,
-      };
-    }
-
-    return {
-      text,
-      formatterUsed: aggregateRan ? "llm" : "none",
-      formatterStatus: summary?.formatterStatus,
-      formatterStatusReason: summary?.formatterStatusReason,
-      contentGuardVerdict: aggregateRan ? { passed: true } : undefined,
-      partiallyFormatted,
-    };
+    return aggregateFormatResults(formattedParts.join("").trim(), blockResults);
   }
 
   private async formatTranscriptBlock(
@@ -469,21 +463,27 @@ export class TranscriptionService {
     settings: Settings,
     language: string,
     signal: AbortSignal,
+    deadlineAt?: number,
   ): Promise<FormatTranscriptTraceResult> {
     if (signal.aborted) throw new TranscriptionCancelledError();
     const fallback = fallbackText(rawText, settings);
     if (this.settingsProvider().offlineMode === "always-offline") return skippedFormat(fallback, OFFLINE_REASON);
     const fillerWords = formatterDropWords(settings);
     const literal = !settings.cleanupEnabled;
-    const result = await provider.format(rawText, {
+    const systemPrompt = buildFormattingPrompt({ customPrompt: settings.customPrompt, literal, language, text: rawText, fillerWords });
+    const strictPrompt = buildFormattingPrompt({ strict: true, literal, language, text: rawText, fillerWords });
+    const formatOptions = {
       apiKey,
       model: settings.formattingModel,
-      systemPrompt: buildFormattingPrompt({ customPrompt: settings.customPrompt, literal, language, text: rawText, fillerWords }),
-      strictSystemPrompt: buildFormattingPrompt({ strict: true, literal, language, text: rawText, fillerWords }),
+      systemPrompt,
+      strictSystemPrompt: strictPrompt,
       signal,
       fillerWords,
       literal,
-    });
+    };
+
+    const firstStartedAt = Date.now();
+    const result = await provider.format(rawText, formatOptions);
     if (result.status !== "ran") {
       return { text: fallback, formatterUsed: "none", formatterStatus: result.status, formatterStatusReason: result.reason };
     }
@@ -492,22 +492,54 @@ export class TranscriptionService {
       return { text: fallback, formatterUsed: "none", formatterStatus: "failed", formatterStatusReason: EMPTY_REPLY_REASON };
     }
     const { rejection, dropped } = judgeFormatterReply(rawText, formatted, fillerWords, { speechNoise: !literal });
-    if (rejection) {
-      debug("transcription", "Content guard rejected LLM output — falling back to raw transcript cleanup");
+    if (!rejection) {
+      return {
+        text: formatted,
+        formatterUsed: "llm",
+        formatterStatus: "ran",
+        formatterStatusReason: result.reason,
+        contentGuardVerdict: { passed: true },
+      };
+    }
+
+    const firstCallMs = Date.now() - firstStartedAt;
+    if ((deadlineAt === undefined || deadlineAt - Date.now() > firstCallMs + 150) && !signal.aborted) {
+      debug("transcription", "Content guard rejected LLM output — retrying once with strict prompt");
+      const retryResult = await provider.format(rawText, { ...formatOptions, systemPrompt: strictPrompt });
+      if (retryResult.status !== "ran") {
+        return { text: fallback, formatterUsed: "none", formatterStatus: retryResult.status, formatterStatusReason: retryResult.reason };
+      }
+      const retryFormatted = stripReasoningBlocks(retryResult.text);
+      if (!retryFormatted) {
+        return { text: fallback, formatterUsed: "none", formatterStatus: "failed", formatterStatusReason: EMPTY_REPLY_REASON };
+      }
+      const retryVerdict = judgeFormatterReply(rawText, retryFormatted, fillerWords, { speechNoise: !literal });
+      if (!retryVerdict.rejection) {
+        return {
+          text: retryFormatted,
+          formatterUsed: "llm",
+          formatterStatus: "ran",
+          formatterStatusReason: retryResult.reason,
+          contentGuardVerdict: { passed: true },
+        };
+      }
+      debug("transcription", "Content guard rejected strict retry output — falling back to raw transcript cleanup");
       return {
         text: fallback,
         formatterUsed: "guard-fallback",
         formatterStatus: "rejected",
-        formatterStatusReason: rejection,
-        contentGuardVerdict: { passed: false, missingWords: dropped },
+        formatterStatusReason: retryVerdict.rejection,
+        contentGuardVerdict: { passed: false, missingWords: retryVerdict.dropped },
       };
     }
+
+    debug("transcription", "Content guard rejected LLM output — falling back to raw transcript cleanup");
     return {
-      text: formatted,
-      formatterUsed: "llm",
-      formatterStatus: "ran",
-      formatterStatusReason: result.reason,
-      contentGuardVerdict: { passed: true },
+      text: fallback,
+      formatterUsed: "guard-fallback",
+      formatterStatus: "rejected",
+      formatterStatusReason: rejection,
+      contentGuardVerdict: { passed: false, missingWords: dropped },
     };
   }
 
@@ -769,6 +801,67 @@ function configuredApiKeyFor(settings: Settings, providerId: string): string | n
   return providerKey || null;
 }
 
+const LIST_MARKER_START_RE = /^([-*•]\s+|\d+[.)]\s+)/;
+
+function lastNonEmptyLine(text: string): string {
+  const lines = text.split(/\r?\n/);
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]?.trim();
+    if (line) return line;
+  }
+  return "";
+}
+
+function joinFormattedChunks(chunks: readonly string[]): string {
+  let joined = "";
+  for (const rawChunk of chunks) {
+    const chunk = rawChunk.trim();
+    if (!chunk) continue;
+    if (!joined) {
+      joined = chunk;
+      continue;
+    }
+    const separator = LIST_MARKER_START_RE.test(chunk) || LIST_MARKER_START_RE.test(lastNonEmptyLine(joined))
+      ? "\n"
+      : " ";
+    joined = `${joined}${separator}${chunk}`;
+  }
+  return joined;
+}
+
+function aggregateFormatResults(text: string, blockResults: readonly FormatTranscriptTraceResult[]): FormatTranscriptTraceResult {
+  const usedFallback = blockResults.some((r) => r.formatterUsed === "guard-fallback");
+  const missingWords = blockResults.flatMap((r) => r.contentGuardVerdict?.missingWords ?? []);
+  // A failed or rejected chunk sets the trace status, so one bad chunk is never hidden behind a good one.
+  const summary = blockResults.find((r) => r.formatterStatusReason === FORMATTER_KEY_REJECTED_REASON)
+    ?? blockResults.find((r) => r.formatterStatus === "failed" || r.formatterStatus === "rejected")
+    ?? blockResults.find((r) => r.formatterUsed === "llm")
+    ?? blockResults[0];
+  // Only a ran aggregate counts as LLM output; a failed or rejected chunk makes the whole result unformatted.
+  const aggregateRan = summary?.formatterStatus === "ran";
+  const partiallyFormatted = !aggregateRan && blockResults.some((r) => r.formatterStatus === "ran") ? true : undefined;
+
+  if (usedFallback) {
+    return {
+      text,
+      formatterUsed: "guard-fallback",
+      formatterStatus: summary?.formatterStatus,
+      formatterStatusReason: summary?.formatterStatusReason,
+      contentGuardVerdict: { passed: false, missingWords },
+      partiallyFormatted,
+    };
+  }
+
+  return {
+    text,
+    formatterUsed: aggregateRan ? "llm" : "none",
+    formatterStatus: summary?.formatterStatus,
+    formatterStatusReason: summary?.formatterStatusReason,
+    contentGuardVerdict: aggregateRan ? { passed: true } : undefined,
+    partiallyFormatted,
+  };
+}
+
 function hasParagraphBreak(text: string): boolean {
   return /\r?\n[ \t]*\r?\n/.test(text);
 }
@@ -830,6 +923,3 @@ function normalizeSpeechContextTerm(value: string | undefined): string | null {
   if (term.split(/\s+/).length > 3) return null;
   return term;
 }
-
-// Re-export for backward compatibility
-export { formatTranscript } from "./formatting";
