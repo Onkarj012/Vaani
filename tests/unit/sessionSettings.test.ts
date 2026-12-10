@@ -13,7 +13,7 @@ const EXPECTED_KEYS = [
   "customPrompt", "offlineMode", "failoverEnabled", "localWhisperModel", "customCorrections", "snippets", "appProfiles",
   "stylePreset", "contextAwarenessEnabled", "cleanupEnabled", "smartPunctuation", "fillerWords", "fillerWordsCustomized",
   "extraFillerWords", "injectionMode", "silenceThreshold", "minClipDuration", "saveRecordings", "recordingsPath",
-  "retainFailedAudio", "recoveryRetentionDays",
+  "retainFailedAudio", "recoveryRetentionDays", "liveInsertionEnabled", "dictationMode",
 ].sort();
 
 function settingsFixture(): Settings {
@@ -44,6 +44,8 @@ function settingsFixture(): Settings {
     recordingsPath: "/tmp/vaani-recordings",
     retainFailedAudio: true,
     recoveryRetentionDays: 7,
+    liveInsertionEnabled: true,
+    dictationMode: "push-to-talk",
   };
 }
 
