@@ -32,7 +32,7 @@ afterEach(async () => {
 function clip(durationSeconds = 0.75) {
   const sampleCount = Math.round(durationSeconds * 16_000);
   return {
-    pcmData: Array.from({ length: sampleCount }, (_, index) => index % 2 === 0 ? 0.2 : -0.2),
+    pcmData: Float32Array.from({ length: sampleCount }, (_, index) => index % 2 === 0 ? 0.2 : -0.2),
     sampleRate: 16_000,
     durationSeconds,
     rmsFrames: Array.from({ length: Math.ceil(durationSeconds * 50) }, () => 0.2),
@@ -42,7 +42,7 @@ function clip(durationSeconds = 0.75) {
 function silentClip(durationSeconds = 1) {
   const sampleCount = Math.round(durationSeconds * 16_000);
   return {
-    pcmData: Array.from({ length: sampleCount }, () => 0),
+    pcmData: Float32Array.from({ length: sampleCount }, () => 0),
     sampleRate: 16_000,
     durationSeconds,
     rmsFrames: Array.from({ length: Math.ceil(durationSeconds * 50) }, () => 0),

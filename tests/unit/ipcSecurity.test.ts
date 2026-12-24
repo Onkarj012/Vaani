@@ -202,18 +202,41 @@ describe("IPC security boundaries", () => {
     const handler = invokeHandlers.get(IpcChannel.SubmitAudioClip);
     const payload = {
       sessionId: "session-1",
-      clip: { pcmData: [0, 0.5], sampleRate: 16_000, durationSeconds: 0.000125, rmsFrames: [0.25] },
+      clip: { pcmData: Float32Array.of(0, 0.5), sampleRate: 16_000, durationSeconds: 0.000125, rmsFrames: [0.25] },
     };
     await handler?.({ sender: recorderSender }, payload);
     expect(dictation.submitAudioClip).toHaveBeenCalledWith(payload);
     expect(() => handler?.({ sender: mainSender }, payload)).toThrow("Unauthorized IPC sender");
   });
 
+  it("accepts a Float32Array clip on the recorder channel", async () => {
+    const handler = invokeHandlers.get(IpcChannel.SubmitAudioClip);
+    const submit = vi.mocked(dictation.submitAudioClip);
+    submit.mockClear();
+    const payload = {
+      sessionId: "session-1",
+      clip: { pcmData: new Float32Array([0, 0.5]), sampleRate: 16_000, durationSeconds: 0.000125, rmsFrames: [0.25] },
+    };
+    await handler?.({ sender: recorderSender }, payload);
+    expect(submit).toHaveBeenCalledWith(payload);
+  });
+
+  it("rejects a plain array or another typed array as clip samples", async () => {
+    const handler = invokeHandlers.get(IpcChannel.SubmitAudioClip);
+    const submit = vi.mocked(dictation.submitAudioClip);
+    submit.mockClear();
+    const base = { sampleRate: 16_000, durationSeconds: 0.000125, rmsFrames: [0.25] };
+    for (const pcmData of [[0, 0.5], new Float64Array([0, 0.5]), new Int16Array([0, 1])]) {
+      await handler?.({ sender: recorderSender }, { sessionId: "session-1", clip: { ...base, pcmData } });
+    }
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it("drops recorder submissions whose capture settings are not boolean flags", async () => {
     const handler = invokeHandlers.get(IpcChannel.SubmitAudioClip);
     const submit = vi.mocked(dictation.submitAudioClip);
     submit.mockClear();
-    const clip = { pcmData: [0, 0.5], sampleRate: 16_000, durationSeconds: 0.000125, rmsFrames: [0.25], gain: 2 };
+    const clip = { pcmData: Float32Array.of(0, 0.5), sampleRate: 16_000, durationSeconds: 0.000125, rmsFrames: [0.25], gain: 2 };
     await handler?.({ sender: recorderSender }, { sessionId: "session-1", clip, captureSettings: { echoCancellation: true } });
     expect(submit).toHaveBeenCalledTimes(1);
     await handler?.({ sender: recorderSender }, { sessionId: "session-1", clip, captureSettings: { echoCancellation: "yes" } });

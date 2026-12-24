@@ -1167,7 +1167,7 @@ export class DictationService {
     return true;
   }
 
-  async demoTranscribe(clip: { pcmData: number[]; sampleRate: number; durationSeconds: number; rmsFrames: number[] }): Promise<string> {
+  async demoTranscribe(clip: { pcmData: Float32Array; sampleRate: number; durationSeconds: number; rmsFrames: number[] }): Promise<string> {
     const action = this.beginRecoveryAction();
     const transcriptionTimeoutMs = getTranscriptionTimeoutMs(clip);
     const transcriptionDeadlineAt = Date.now() + transcriptionTimeoutMs;
@@ -1239,7 +1239,7 @@ export class DictationService {
     this.mainWindow?.webContents.send(IpcChannel.Navigation, { route });
   }
 
-  private async saveRecordingToDisk(clip: { pcmData: number[]; sampleRate: number; durationSeconds: number; rmsFrames: number[] }, settings: SessionSettingsSnapshot): Promise<string | null> {
+  private async saveRecordingToDisk(clip: { pcmData: Float32Array; sampleRate: number; durationSeconds: number; rmsFrames: number[] }, settings: SessionSettingsSnapshot): Promise<string | null> {
     try {
       if (!settings.saveRecordings || !this.settings.get().saveRecordings) return null;
       const dir = settings.recordingsPath || join(homedir(), "Documents", "Vaani Recordings");
@@ -2179,8 +2179,8 @@ function getElectronAppVersion(): string {
   return electronModule.app?.getVersion() ?? electronModule.default?.app?.getVersion() ?? "unresolved";
 }
 
-function clippedCopy(clip: { pcmData: number[]; sampleRate: number; durationSeconds: number; rmsFrames: number[] }): { pcmData: number[]; sampleRate: number; durationSeconds: number; rmsFrames: number[] } {
-  return { pcmData: [...clip.pcmData], sampleRate: clip.sampleRate, durationSeconds: clip.durationSeconds, rmsFrames: [...clip.rmsFrames] };
+function clippedCopy(clip: { pcmData: Float32Array; sampleRate: number; durationSeconds: number; rmsFrames: number[] }): { pcmData: Float32Array; sampleRate: number; durationSeconds: number; rmsFrames: number[] } {
+  return { pcmData: clip.pcmData.slice(), sampleRate: clip.sampleRate, durationSeconds: clip.durationSeconds, rmsFrames: [...clip.rmsFrames] };
 }
 
 // Undoes the boost on frame levels, so transcript heuristics keep judging the mic's own level.
@@ -2383,7 +2383,7 @@ function parseRecoveryWav(bytes: Buffer): AudioClip {
   }
   const dataLength = Math.min(bytes.readUInt32LE(dataOffset + 4), bytes.length - dataOffset - 8);
   if (dataLength <= 0 || dataLength % 2 !== 0) throw new Error("Recovery audio has no samples.");
-  const pcmData = new Array<number>(dataLength / 2);
+  const pcmData = new Float32Array(dataLength / 2);
   for (let index = 0; index < pcmData.length; index += 1) {
     pcmData[index] = bytes.readInt16LE(dataOffset + 8 + index * 2) / 32_768;
   }

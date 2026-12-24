@@ -56,8 +56,8 @@ function formattingProvider(
   };
 }
 
-const clip: AudioClip = { pcmData: [0.1, 0.2], sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
-const contextClip: AudioClip = { pcmData: new Array(32_000).fill(0.1), sampleRate: 16_000, durationSeconds: 2, rmsFrames: new Array(100).fill(0.1) };
+const clip: AudioClip = { pcmData: Float32Array.of(0.1, 0.2), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
+const contextClip: AudioClip = { pcmData: new Float32Array(32_000).fill(0.1), sampleRate: 16_000, durationSeconds: 2, rmsFrames: new Array(100).fill(0.1) };
 
 describe("TranscriptionService failover chain", () => {
   beforeEach(() => {
@@ -579,7 +579,7 @@ describe("TranscriptionService failover chain", () => {
     registryState.providers.set("openrouter", provider("openrouter", fallbackTranscribe));
     const { TranscriptionService } = await import("@main/transcription");
     const longClip: AudioClip = {
-      pcmData: new Array(60 * 16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 60, rmsFrames: [],
+      pcmData: new Float32Array(60 * 16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 60, rmsFrames: [],
     };
     const service = new TranscriptionService(() => ({
       ...DEFAULT_SETTINGS, groqApiKey: "groq-key",
@@ -616,7 +616,7 @@ describe("TranscriptionService failover chain", () => {
     registryState.providers.set("groq", provider("groq", groqTranscribe));
     const { TranscriptionService } = await import("@main/transcription");
     const longClip: AudioClip = {
-      pcmData: new Array(160 * 16_000).fill(0.1),
+      pcmData: new Float32Array(160 * 16_000).fill(0.1),
       sampleRate: 16_000,
       durationSeconds: 160,
       rmsFrames: new Array(8_000).fill(0.1),
@@ -646,7 +646,7 @@ describe("TranscriptionService failover chain", () => {
       registryState.providers.set("groq", provider("groq", groqTranscribe));
       const { TranscriptionService, getTranscriptionTimeoutMs } = await import("@main/transcription");
       const longClip: AudioClip = {
-        pcmData: new Array(181 * 16_000).fill(0.1),
+        pcmData: new Float32Array(181 * 16_000).fill(0.1),
         sampleRate: 16_000,
         durationSeconds: 181,
         rmsFrames: [],
@@ -673,7 +673,7 @@ describe("TranscriptionService failover chain", () => {
 
   it("budgets all three overlapping chunks in a 58.1-second clip", async () => {
     const { getTranscriptionTimeoutMs, splitAudioClip } = await import("@main/transcription");
-    const clip: AudioClip = { pcmData: new Array(581).fill(0.1), sampleRate: 10, durationSeconds: 58.1, rmsFrames: [] };
+    const clip: AudioClip = { pcmData: new Float32Array(581).fill(0.1), sampleRate: 10, durationSeconds: 58.1, rmsFrames: [] };
 
     expect(splitAudioClip(clip, 30, 2)).toHaveLength(3);
     expect(getTranscriptionTimeoutMs(clip)).toBe(50_000);
@@ -707,7 +707,7 @@ describe("TranscriptionService failover chain", () => {
     registryState.providers.set("groq", provider("groq", groqTranscribe));
     const { TranscriptionService } = await import("@main/transcription");
     const longClip: AudioClip = {
-      pcmData: new Array(62 * 16_000).fill(0.1),
+      pcmData: new Float32Array(62 * 16_000).fill(0.1),
       sampleRate: 16_000,
       durationSeconds: 62,
       rmsFrames: new Array(3_100).fill(0.1),
@@ -1106,7 +1106,7 @@ describe("TranscriptionService failover chain", () => {
     registryState.providers.set("groq", provider("groq", transcribe));
     const { TranscriptionService } = await import("@main/transcription");
     const service = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, transcriptionProvider: "groq", groqApiKey: "groq-key" }));
-    const longClip: AudioClip = { pcmData: new Array(61 * 16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 61, rmsFrames: [] };
+    const longClip: AudioClip = { pcmData: new Float32Array(61 * 16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 61, rmsFrames: [] };
 
     await service.transcribe(longClip, { recovery: true });
 

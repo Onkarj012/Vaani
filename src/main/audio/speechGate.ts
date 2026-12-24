@@ -24,12 +24,12 @@ const MIN_TOTAL_SPEECH_MS = 160;
 const SPEECH_DOMINANT_FLOOR = 0.008;
 
 // True when every sample encodes to 0 in the WAV that gets sent, so the clip is silent to the STT provider.
-export function isDigitallySilent(pcmData: number[]): boolean {
+export function isDigitallySilent(pcmData: Float32Array): boolean {
   return pcmData.every((sample) => toPcm16(sample) === 0);
 }
 
 // Labels a clip's frames as silent, speech, or uncertain from the clip's own noise floor.
-export function evaluateSpeechGate(rmsFrames: number[], pcmData: number[], frameMs = SPEECH_GATE_FRAME_MS): SpeechGateResult {
+export function evaluateSpeechGate(rmsFrames: number[], pcmData: Float32Array, frameMs = SPEECH_GATE_FRAME_MS): SpeechGateResult {
   const sorted = [...rmsFrames].sort((a, b) => a - b);
   const noiseFloor = sorted[Math.floor(sorted.length * 0.2)] ?? 0;
 

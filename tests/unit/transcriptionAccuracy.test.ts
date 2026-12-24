@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildTranscriptionAttempts, splitAudioClip } from "@main/transcription";
 import type { AudioClip } from "@shared/types";
 
-const clip: AudioClip = { pcmData: [0.1, 0.2], sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
+const clip: AudioClip = { pcmData: Float32Array.of(0.1, 0.2), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
 
 describe("transcription attempt construction", () => {
   it("adds Groq large-v3 escalation but not OpenAI or Deepgram escalation", () => {
@@ -29,7 +29,7 @@ describe("silence-aware chunk boundaries", () => {
   it("snaps a 30-second boundary to a nearby low-RMS frame", () => {
     const rmsFrames = Array.from({ length: 40 }, (_, index) => index === 29 ? 0.001 : 0.5);
     const longClip: AudioClip = {
-      pcmData: Array.from({ length: 400 }, () => 0.1),
+      pcmData: Float32Array.from({ length: 400 }, () => 0.1),
       sampleRate: 10,
       durationSeconds: 40,
       rmsFrames,
@@ -40,7 +40,7 @@ describe("silence-aware chunk boundaries", () => {
 
   it("keeps the hard boundary when RMS frames are empty", () => {
     const longClip: AudioClip = {
-      pcmData: Array.from({ length: 400 }, () => 0.1),
+      pcmData: Float32Array.from({ length: 400 }, () => 0.1),
       sampleRate: 10,
       durationSeconds: 40,
       rmsFrames: [],

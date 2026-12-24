@@ -143,7 +143,7 @@ export function pcmToAudioClip(input: Float32Array, inputRate: number): AudioCli
   // Frame levels come from the boosted samples, so the gate and trim judge exactly what STT receives.
   const pcmData = gain === 1 ? resampled : scalePcm(resampled, gain);
   return {
-    pcmData: Array.from(pcmData),
+    pcmData,
     sampleRate: TARGET_SAMPLE_RATE,
     durationSeconds: resampled.length / TARGET_SAMPLE_RATE,
     rmsFrames: calculateRmsFrames(pcmData, TARGET_SAMPLE_RATE),

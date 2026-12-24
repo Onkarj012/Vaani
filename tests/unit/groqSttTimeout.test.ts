@@ -11,7 +11,7 @@ describe("groqRequestTimeoutMs", () => {
 
   it("stays inside the session's transcription budget", () => {
     for (const seconds of [30, 120, 300, 590]) {
-      const clip = { pcmData: new Array(16_000 * seconds).fill(0.1), sampleRate: 16_000, durationSeconds: seconds, rmsFrames: [0.1] };
+      const clip = { pcmData: new Float32Array(16_000 * seconds).fill(0.1), sampleRate: 16_000, durationSeconds: seconds, rmsFrames: [0.1] };
       expect(groqRequestTimeoutMs(seconds)).toBeLessThan(getTranscriptionTimeoutMs(clip));
     }
   });
