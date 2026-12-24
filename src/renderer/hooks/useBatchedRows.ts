@@ -7,13 +7,14 @@ export interface RowBatchState {
   count: number;
 }
 
-// A new query starts again from the first batch, even when the old query had grown.
-export function rowBatchCount(state: RowBatchState, query: string): number {
-  return state.query === query ? state.count : ROW_BATCH_SIZE;
+// A different query starts again from the first batch. Returning to an old query does not bring back its old count.
+export function resetRowBatch(state: RowBatchState, query: string): RowBatchState {
+  return state.query === query ? state : { query, count: ROW_BATCH_SIZE };
 }
 
 export function growRowBatch(state: RowBatchState, query: string): RowBatchState {
-  return { query, count: rowBatchCount(state, query) + ROW_BATCH_SIZE };
+  const current = resetRowBatch(state, query);
+  return { query, count: current.count + ROW_BATCH_SIZE };
 }
 
 export function hasMoreRows(total: number, count: number): boolean {
@@ -25,23 +26,26 @@ export function isBeyondFirstBatch(index: number): boolean {
   return index >= ROW_BATCH_SIZE;
 }
 
-// Keeps the first batch and any pinned row (one being edited or expanded), in list order.
+// The first batch, plus every row up to the last pinned row (one being edited or expanded), so the list has no gap.
 export function visibleRows<T>(rows: T[], count: number, isPinned: (row: T) => boolean): T[] {
-  return rows.filter((row, index) => index < count || isPinned(row));
+  const lastPinned = rows.map(isPinned).lastIndexOf(true);
+  return rows.slice(0, Math.max(count, lastPinned + 1));
 }
 
 // Grows the batch when the sentinel after the last row nears the viewport.
 export function useBatchedRows(total: number, query: string) {
   const [stored, setStored] = useState<RowBatchState>({ query, count: ROW_BATCH_SIZE });
   const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
-  const count = rowBatchCount(stored, query);
+  const current = resetRowBatch(stored, query);
+  if (current !== stored) setStored(current);
+  const count = current.count;
   const hasMore = hasMoreRows(total, count);
 
   useEffect(() => {
     if (!sentinel || !hasMore) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setStored((current) => growRowBatch(current, query));
+        if (entries.some((entry) => entry.isIntersecting)) setStored((state) => growRowBatch(state, query));
       },
       { rootMargin: "0px 0px 800px 0px" },
     );
