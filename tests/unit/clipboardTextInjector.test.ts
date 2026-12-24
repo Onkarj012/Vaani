@@ -409,6 +409,19 @@ describe("ClipboardTextInjector dispatch safety", () => {
     expect(clipboardText()).toBe("original");
   });
 
+  it("stops before dispatch when cancelled during target activation", async () => {
+    const { ClipboardTextInjector } = await import("@main/injection/clipboard");
+    const { createInjectionGuard } = await import("@main/injection/guard");
+    const controller = new AbortController();
+    const promise = new ClipboardTextInjector().inject("dictated", textEditTarget, createInjectionGuard({ signal: controller.signal }));
+    await vi.advanceTimersByTimeAsync(400);
+    controller.abort("user-cancelled");
+    await vi.runAllTimersAsync();
+
+    await expect(promise).resolves.toEqual({ success: false, reason: "cancelled" });
+    expect(bridge.pasteText).not.toHaveBeenCalled();
+  });
+
   it("returns as soon as the paste is confirmed, without a fixed post-paste wait", async () => {
     const { ClipboardTextInjector } = await import("@main/injection/clipboard");
     let elapsed = 0;
