@@ -11,6 +11,7 @@ export const FORMATTED_REASON = "Formatted.";
 export const EMPTY_TRANSCRIPT_REASON = "Transcript is empty.";
 export const TOO_SHORT_REASON = "Too few words to format.";
 export const NO_API_KEY_REASON = "No API key.";
+export const ALREADY_CLEAN_REASON = "Transcript is already clean.";
 export const EMPTY_REPLY_REASON = "The formatter returned an empty reply.";
 export { CHANGED_WORDS_REASON } from "@shared/contentGuard";
 export const CHAT_REPLY_REASON = "The formatter replied like an assistant instead of formatting the transcript.";

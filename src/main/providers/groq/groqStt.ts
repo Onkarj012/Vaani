@@ -7,7 +7,7 @@ import { createWavBuffer } from "@main/providers/shared/audioUtils";
 import { runWithDeadline } from "@main/cancellation";
 import { defaultModelFor, providerModels } from "@shared/modelList";
 
-const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
+export const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 const REQUEST_TIMEOUT_MS = 6_000;
 // Extra time per second of audio for the upload. A 16 kHz WAV is 32 KB/s; this covers about a 1.3 Mbps upload.
 const UPLOAD_MS_PER_AUDIO_SECOND = 200;

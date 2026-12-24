@@ -12,6 +12,24 @@ Entry format:
 
 ---
 
+## 2026-12-10 — Short transcripts (4–8 words) already capitalized and punctuated with no fillers, repeats, Title Case, or cues skip the LLM formatter
+- rejected: sending every 4–8 word transcript to the remote LLM formatter, or skipping unformatted lowercase/unpunctuated STT output
+- why: avoids a 150–400 ms remote cleanup round-trip on clean STT output while still letting the LLM fix missing capitalization, terminal punctuation, apostrophe-less contractions, standalone lowercase `i`, Title Case, fillers, repeats, and spoken cues
+- source: T3 thread "Vaani speed, cleanup and accuracy"
+- status: active
+
+## 2026-12-09 — Strict retry moved from the Groq adapter into the service for all providers, within the live deadline
+- rejected: keeping strict retry inside individual provider adapters (causing nested retries or inconsistent provider behavior) or retrying unconditionally past the live timeout
+- why: centralizing one deadline-aware strict retry in `TranscriptionService.formatTranscriptBlock` ensures every cleanup provider gets meaning-guard recovery without exceeding the live formatting budget or triggering 4 nested calls
+- source: T3 thread "Vaani speed, cleanup and accuracy"
+- status: active
+
+## 2026-12-09 — Long transcripts are formatted as up to 4 sentence chunks in parallel; enumerations are never split
+- rejected: single-request sequential formatting for 60+ word transcripts or arbitrary mid-sentence/list splitting
+- why: formatting up to 4 sentence-aligned chunks concurrently cuts long-transcript cleanup latency below the 1500 ms Groq live deadline while keeping numbered/bulleted lists intact
+- source: T3 thread "Vaani speed, cleanup and accuracy"
+- status: active
+
 ## 2026-10-24 — Track cleanup regressions with an offline comparison of saved baseline and candidate reports
 - rejected: a new evaluation framework, scheduled paid runs, automatic baseline replacement, and folding production cleanup fixes into this PR
 - why: the user wants regressions measured during ongoing quality work without turning every change into a long testing campaign. Reuse #43's JSON, compare each clip, and keep model calls separate. Require a declared experiment for recorded configuration/model differences; label legacy configuration gaps instead of claiming verified comparability. Metric changes do not establish meaning preservation.
