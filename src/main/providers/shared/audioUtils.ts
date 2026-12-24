@@ -1,5 +1,5 @@
 import type { AudioClip } from "@shared/types";
-import { createCancellationScope } from "@main/cancellation";
+import { createCancellationScope, RequestTimeoutError } from "@main/cancellation";
 
 export const STT_TIMEOUT_MS = 20_000;
 
@@ -41,10 +41,10 @@ export function fetchWithTimeout(
       const response = await fetch(input, { ...init, signal: scope.signal });
       // Reading the body inside the scope keeps a stalled reply under the same deadline.
       const body = await response.arrayBuffer();
-      if (scope.signal.aborted && !init.signal?.aborted) throw new Error("Request timed out.");
+      if (scope.signal.aborted && !init.signal?.aborted) throw new RequestTimeoutError();
       return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
     } catch (error) {
-      if (scope.signal.aborted && !init.signal?.aborted) throw new Error("Request timed out.");
+      if (scope.signal.aborted && !init.signal?.aborted) throw new RequestTimeoutError();
       throw error;
     } finally {
       scope.dispose();
