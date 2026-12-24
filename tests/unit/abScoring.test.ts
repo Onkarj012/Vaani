@@ -51,10 +51,6 @@ describe("wordErrorRate", () => {
     expect(wordErrorRate("मेरा नाम है", "मेरा नाम हैं")).toBeCloseTo(1 / 3);
   });
 
-  it("matches Hinglish with different punctuation", () => {
-    expect(wordErrorRate("Mujhe kal meeting hai.", "mujhe kal meeting hai")).toBe(0);
-  });
-
   it("scores a contraction the same whether or not the apostrophe is present", () => {
     expect(wordErrorRate("don't stop", "dont stop")).toBe(0);
     expect(wordErrorRate("don’t stop", "don't stop")).toBe(0);

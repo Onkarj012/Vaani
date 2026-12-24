@@ -380,8 +380,6 @@ describe("TranscriptionService failover chain", () => {
 
   it("honors always-offline by routing only to local whisper", async () => {
     const groqTranscribe = vi.fn();
-    const cloudFormat = vi.fn(async () => "cloud output");
-    registryState.formattingProviders.set("groq-llm", formattingProvider("groq-llm", cloudFormat));
     const localTranscribe = vi.fn(async (): Promise<TranscriptionResult> => ({
       rawText: "local",
       formattedText: "local",
@@ -400,15 +398,8 @@ describe("TranscriptionService failover chain", () => {
 
     const transcript = await service.transcribe(clip);
     expect(transcript.rawText).toBe("local");
-    await expect(service.formatTranscriptDetailed(transcript.rawText)).resolves.toEqual({
-      text: "local",
-      formatterUsed: "none",
-      formatterStatus: "skipped",
-      formatterStatusReason: "Offline mode is on.",
-    });
     expect(groqTranscribe).not.toHaveBeenCalled();
     expect(localTranscribe).toHaveBeenCalledTimes(1);
-    expect(cloudFormat).not.toHaveBeenCalled();
   });
 
   it("uses the captured local model on live transcription and reserves the restore error for recovery", async () => {

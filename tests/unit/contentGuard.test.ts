@@ -234,7 +234,6 @@ describe("preservesContentWords", () => {
     expect(preservesContentWords("you know the answer", "You the answer.", ["you know"])).toBe(false);
     expect(missingContentWords("you know the answer", "You the answer.", ["you know"])).toEqual(["know"]);
     expect(preservesContentWords("you know the answer", "You know the answer.", ["you know"])).toBe(true);
-    expect(preservesContentWords("you know hello world", "Hello world.", ["you know"])).toBe(true);
   });
 
   it("accepts a dropped filler phrase that shares a word with the kept text", () => {

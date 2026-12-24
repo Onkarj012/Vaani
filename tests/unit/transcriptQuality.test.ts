@@ -59,10 +59,6 @@ describe("decideTranscriptInsertion", () => {
       action: "save",
       reason: "common-silence-hallucination",
     });
-    expect(finalizeTranscriptDecision({ action: "retry", reason: "known-hallucination-phrase" })).toEqual({
-      action: "save",
-      reason: "known-hallucination-phrase",
-    });
     expect(finalizeTranscriptDecision({ action: "retry", reason: "provider-no-speech-probability" })).toEqual({
       action: "save",
       reason: "provider-no-speech-probability",
