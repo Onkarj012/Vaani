@@ -88,8 +88,9 @@ function readWavClip(buffer: Buffer): AudioClip {
     offset = body + size + (size % 2);
   }
   if (format !== 1 || channels !== 1 || bits !== 16 || sampleRate === 0 || !data) throw new Error("expected a 16-bit mono PCM WAV");
-  const pcmData: number[] = [];
-  for (let i = 0; i + 1 < data.length; i += 2) pcmData.push(data.readInt16LE(i) / 32768);
+  const samples: number[] = [];
+  for (let i = 0; i + 1 < data.length; i += 2) samples.push(data.readInt16LE(i) / 32768);
+  const pcmData = Float32Array.from(samples);
   return { pcmData, sampleRate, durationSeconds: pcmData.length / sampleRate, rmsFrames: [] };
 }
 

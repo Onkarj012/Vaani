@@ -12,6 +12,14 @@ Entry format:
 
 ---
 
+## 2026-12-25 — Audio clips carry pcmData as Float32Array instead of number[]
+- rejected: not stated
+- why: number[] costs far more than Float32Array to pass from the recorder to the main process, and it takes about twice the memory. Measured in Electron with synthetic audio; the PR has the numbers. Every producer already built float32 samples, so output is unchanged.
+- source: T3 thread "mcp:launch:9dbcd442a6bf2a6cdbd924cf9129d9f8a62b6f9aeeaa47014bc334b3b1a9b293"
+- status: active
+
+---
+
 ## 2026-10-24 — Track cleanup regressions with an offline comparison of saved baseline and candidate reports
 - rejected: a new evaluation framework, scheduled paid runs, automatic baseline replacement, and folding production cleanup fixes into this PR
 - why: the user wants regressions measured during ongoing quality work without turning every change into a long testing campaign. Reuse #43's JSON, compare each clip, and keep model calls separate. Require a declared experiment for recorded configuration/model differences; label legacy configuration gaps instead of claiming verified comparability. Metric changes do not establish meaning preservation.

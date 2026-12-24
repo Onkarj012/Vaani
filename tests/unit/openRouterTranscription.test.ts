@@ -27,7 +27,7 @@ interface SentBody {
   provider?: { options: Record<string, Record<string, string | string[]>> };
 }
 
-const clip: AudioClip = { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: new Array(50).fill(0.1) };
+const clip: AudioClip = { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: new Array(50).fill(0.1) };
 
 function jsonReply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

@@ -277,7 +277,7 @@ function isAudioClip(value: unknown): value is RecorderSubmission["clip"] {
   if (!isFiniteNumberInRange(value.sampleRate, 8_000, 192_000)) return false;
   if (value.gain !== undefined && !isFiniteNumberInRange(value.gain, 1, MAX_AUDIO_GAIN)) return false;
   if (!isFiniteNumberInRange(value.durationSeconds, 0, MAX_AUDIO_DURATION_SECONDS)) return false;
-  if (!Array.isArray(value.pcmData) || value.pcmData.length === 0 || value.pcmData.length > MAX_AUDIO_SAMPLES) return false;
+  if (!(value.pcmData instanceof Float32Array) || value.pcmData.length === 0 || value.pcmData.length > MAX_AUDIO_SAMPLES) return false;
   const sampleCheckCount = Math.min(value.pcmData.length, 4_096);
   const sampleCheckStep = sampleCheckCount === 1
     ? 1
