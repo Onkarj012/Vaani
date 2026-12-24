@@ -9,6 +9,7 @@ import { Button } from '@renderer/components/ui/button'
 import type { DictationTrace } from '@shared/types'
 import { getLanguageLabel } from '@shared/defaults'
 import { createRecoveryActionRunner, dedupeRecoveryEntries, deriveRecoveryItem, filterRecoveryItems, matchesRecoverySearch, type RecoveryAction, type RecoveryFilter } from '@renderer/lib/recoveryDerivations'
+import { isBeyondFirstBatch, useBatchedRows, visibleRows } from '@renderer/hooks/useBatchedRows'
 
 type TraceLoadState = DictationTrace | null | 'loading'
 
@@ -36,12 +37,15 @@ export default function History() {
   ))
 
   const groups = ['Today', 'Yesterday', 'This Week', 'Earlier']
+  const query = searchQuery.toLowerCase()
+  const matches = historyItems.filter((it) => it.text.toLowerCase().includes(query))
+  const { count, hasMore, setSentinel } = useBatchedRows(matches.length, searchQuery)
+  const visible = visibleRows(matches, count, (it) => it.id === editingId || it.id === expandedId)
   const grouped = groups
     .map((group) => ({
       date: group,
-      items: historyItems
-        .filter((it) => it.group === group)
-        .filter((it) => it.text.toLowerCase().includes(searchQuery.toLowerCase())),
+      firstIndex: matches.findIndex((it) => it.group === group),
+      items: visible.filter((it) => it.group === group),
     }))
     .filter((group) => group.items.length > 0)
   const recoveryItems = useMemo(
@@ -136,7 +140,7 @@ export default function History() {
           </motion.div>
         ) : (
           grouped.map((group) => (
-            <motion.div key={group.date} variants={item}>
+            <motion.div key={group.date} variants={item} initial={isBeyondFirstBatch(group.firstIndex) ? false : undefined}>
               <div className="mb-4 flex items-center gap-3">
                 <h2 className="label-meta text-[11px] text-muted">{group.date}</h2>
                 <div className="h-px flex-1 bg-line" />
@@ -204,6 +208,7 @@ export default function History() {
             </motion.div>
           ))
         )}
+        {hasMore && <div ref={setSentinel} className="-mt-8 h-px" />}
       </div>
     </motion.div>
   )

@@ -12,6 +12,12 @@ Entry format:
 
 ---
 
+## 2026-12-25 — History renders rows in batches of 100 as the user scrolls, not a virtualized list
+- rejected: fixed-height virtualization (rows expand and edit in place, so heights vary); a new list library; rendering every match with memoized rows
+- why: a 2,000-row history made each search keystroke take about 150 ms, and the rows can grow when expanded. Batches cut the cost before the list reaches the user. Rows being edited or expanded stay mounted.
+- source: T3 thread "mcp:launch:9dbcd442a6bf2a6cdbd924cf9129d9f8a62b6f9aeeaa47014bc334b3b1a9b293"
+- status: active
+
 ## 2026-10-24 — Track cleanup regressions with an offline comparison of saved baseline and candidate reports
 - rejected: a new evaluation framework, scheduled paid runs, automatic baseline replacement, and folding production cleanup fixes into this PR
 - why: the user wants regressions measured during ongoing quality work without turning every change into a long testing campaign. Reuse #43's JSON, compare each clip, and keep model calls separate. Require a declared experiment for recorded configuration/model differences; label legacy configuration gaps instead of claiming verified comparability. Metric changes do not establish meaning preservation.
