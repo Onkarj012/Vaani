@@ -12,6 +12,12 @@ Entry format:
 
 ---
 
+## 2026-12-10 — Opt-in live sentence-by-sentence insertion segments speech at ≥650 ms pauses and pipelines STT/cleanup while serializing cursor insertion in order, restricted to toggle/hands-free mode.
+- rejected: Live raw-word streaming with repeated backspace-and-rewrite via AX/clipboard; live pasting during push-to-talk key hold.
+- why: Sentence-level pause commits work with existing Groq Whisper + LLM cleanup, avoid jittery flicker and clipboard races in terminals/browsers, and insert each completed sentence ~1-1.5 s after the pause; push-to-talk holds insertion until key release to avoid synthetic modifier-key conflicts.
+- source: T3 thread "Vaani speed, cleanup and accuracy"
+- status: active
+
 ## 2026-10-24 — Track cleanup regressions with an offline comparison of saved baseline and candidate reports
 - rejected: a new evaluation framework, scheduled paid runs, automatic baseline replacement, and folding production cleanup fixes into this PR
 - why: the user wants regressions measured during ongoing quality work without turning every change into a long testing campaign. Reuse #43's JSON, compare each clip, and keep model calls separate. Require a declared experiment for recorded configuration/model differences; label legacy configuration gaps instead of claiming verified comparability. Metric changes do not establish meaning preservation.

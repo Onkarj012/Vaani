@@ -1,12 +1,15 @@
-import type { AudioInputDevice, MacOSPermissionState, AudioClip, AudioVisualFrame, CaptureTrackSettings, RecorderCommand, RecorderConfig, RecorderFailure, RecorderSubmission } from "@shared/types";
+import type { AudioInputDevice, MacOSPermissionState, AudioClip, AudioVisualFrame, CaptureTrackSettings, RecorderCommand, RecorderConfig, RecorderFailure, RecorderLiveSegmentSubmission, RecorderSubmission } from "@shared/types";
 import { captureProcessingConstraints, chooseRecorderDeviceId } from "./deviceSelection";
 import {
   PcmRingBuffer,
   PRE_ROLL_MS,
+  TARGET_SAMPLE_RATE,
   mergePcmChunks,
   pcmToAudioClip,
+  resampleToTargetRate,
   trimLeadingSilence,
 } from "./pcmUtils";
+import { LiveAudioSegmenter } from "@shared/liveSegmenter";
 import pcmWorkletUrl from "./pcmWorklet.ts?url";
 import { quietThresholdFromNoise, trailingRms, waitForRendererDrain } from "@shared/recorderTail";
 
@@ -27,6 +30,7 @@ declare global {
       onPauseCapture: (cb: (payload: RecorderCommand) => void) => () => void;
       onResumeCapture: (cb: (payload: RecorderCommand) => void) => () => void;
       submitAudioClip: (payload: RecorderSubmission) => Promise<void>;
+      submitLiveSegment: (payload: RecorderLiveSegmentSubmission) => Promise<void>;
       reportRecorderReady: () => Promise<void>;
       reportRecorderStarted: (sessionId: string) => Promise<void>;
       reportAudioFrame: (frame: AudioVisualFrame) => Promise<void>;
@@ -55,10 +59,15 @@ const pendingStarts = new Map<string, { cancelled: boolean }>();
 // Starts run one at a time, so a cancelled start never cleans up capture a newer start is using.
 let startQueue: Promise<void> = Promise.resolve();
 let previousInputDevice: number | null = null;
-let currentConfig: RecorderConfig = { preWarmMic: false };
+let currentConfig: RecorderConfig = { preWarmMic: false, liveInsertionEnabled: false };
 let captureConfigKey: string | null = null;
 let capturePromise: Promise<void> | null = null;
 let sessionChunks: Float32Array[] = [];
+let liveSegmenter: LiveAudioSegmenter | null = null;
+let liveSegmentIndex = 0;
+let liveSourceChunks: Float32Array[] = [];
+let liveSourceSampleCount = 0;
+let pendingLiveSubmissions: Promise<void>[] = [];
 let lastFrameAt = 0;
 let lastLoudFrameAt = 0;
 // Each frame's arrival time and RMS for the current session. The stop tail reads its quiet level from these.
@@ -137,6 +146,13 @@ async function startRecording({ sessionId, config }: RecorderCommand): Promise<v
     if (start.cancelled) return;
     currentConfig = normalizeConfig(config);
     sessionChunks = [];
+    liveSegmenter = currentConfig.liveInsertionEnabled
+      ? new LiveAudioSegmenter({ sampleRate: TARGET_SAMPLE_RATE })
+      : null;
+    liveSegmentIndex = 0;
+    liveSourceChunks = [];
+    liveSourceSampleCount = 0;
+    pendingLiveSubmissions = [];
     paused = false;
     lastFrameAt = 0;
     lastLoudFrameAt = 0;
@@ -156,6 +172,9 @@ async function startRecording({ sessionId, config }: RecorderCommand): Promise<v
     const preRoll = trimLeadingSilence(ringBuffer.snapshot(Math.floor(sampleRate * PRE_ROLL_MS / 1000)), sampleRate);
     if (preRoll.length > 0) {
       sessionChunks.push(preRoll);
+      if (liveSegmenter) {
+        feedLiveSegmenter(sessionId, preRoll, sampleRate);
+      }
     }
 
     pendingStarts.delete(sessionId);
@@ -187,6 +206,10 @@ async function stopRecording(sessionId: string): Promise<void> {
 
   const inputRate = audioContext?.sampleRate ?? DEFAULT_INPUT_SAMPLE_RATE;
   const chunksAtStop = sessionChunks.slice();
+  flushLiveSourceBuffer(sessionId, inputRate);
+  const liveSegmentCount = liveSegmentIndex;
+  const tailSamples = liveSegmenter ? liveSegmenter.flushRemaining() : null;
+  const pendingLive = pendingLiveSubmissions.slice();
   const lastFrameAfterStopMs = lastFrameAt ? lastFrameAt - stopRequestedAt : 0;
   const captureSettings = readCaptureSettings(stream);
   // Mic teardown runs while the clip is finalized and sent. The submit call waits for the whole dictation, so it can't go first.
@@ -196,16 +219,30 @@ async function stopRecording(sessionId: string): Promise<void> {
     if (!currentConfig.preWarmMic) await shutdownWarmCapture();
   })().catch(() => undefined);
 
+  if (pendingLive.length > 0) {
+    await Promise.allSettled(pendingLive);
+  }
+
   const clip = finalizeClip(chunksAtStop, inputRate);
   if (!clip || clip.pcmData.length === 0) {
     await reportFailure(sessionId, "Recording could not be finalized.");
     return;
   }
 
-  await window.__VAANI_RECORDER__.submitAudioClip({ sessionId, clip, captureSettings, tailMetrics: {
-    lastFrameAfterStopMs,
-    trailingRms: trailingRms(mergePcmChunks(tailChunks(chunksAtStop, Math.floor(inputRate * 0.3))), inputRate),
-  } });
+  const submission: RecorderSubmission = {
+    sessionId,
+    clip,
+    captureSettings,
+    tailMetrics: {
+      lastFrameAfterStopMs,
+      trailingRms: trailingRms(mergePcmChunks(tailChunks(chunksAtStop, Math.floor(inputRate * 0.3))), inputRate),
+    },
+    ...(liveSegmentCount > 0 ? {
+      liveSegmentCount,
+      liveTailClip: tailSamples && tailSamples.length > 0 ? pcmToAudioClip(tailSamples, TARGET_SAMPLE_RATE) : null,
+    } : {}),
+  };
+  await window.__VAANI_RECORDER__.submitAudioClip(submission);
 }
 
 // Arrival time of the newest frame at or above the quiet level, or 0 when none is.
@@ -425,6 +462,9 @@ function handlePcmData(samples: Float32Array): void {
   }
 
   sessionChunks.push(samples.slice());
+  if (liveSegmenter) {
+    feedLiveSegmenter(activeSessionId, samples, audioContext?.sampleRate ?? DEFAULT_INPUT_SAMPLE_RATE);
+  }
   let sumSquares = 0;
   for (const sample of samples) sumSquares += sample * sample;
   if (samples.length > 0) {
@@ -443,6 +483,73 @@ async function handleCaptureEnded(): Promise<void> {
     await reportFailure(failedSessionId, "Microphone input stopped. Check your selected microphone.");
     // A newer session may have started during the shutdown. Leave it alone.
     if (activeSessionId === failedSessionId) await cleanupSession();
+  }
+}
+
+function feedLiveSegmenter(sessionId: string, samples: Float32Array, inputRate: number): void {
+  if (!liveSegmenter || samples.length === 0) return;
+  liveSourceChunks.push(samples.slice());
+  liveSourceSampleCount += samples.length;
+  const sourceFrameSamples = Math.max(1, Math.round(inputRate * 0.02));
+  while (liveSourceSampleCount >= sourceFrameSamples) {
+    const sourceFrame = consumeLiveSourceSamples(sourceFrameSamples);
+    pushResampledLiveFrame(sessionId, sourceFrame, inputRate);
+  }
+}
+
+function flushLiveSourceBuffer(sessionId: string, inputRate: number): void {
+  if (!liveSegmenter || liveSourceSampleCount === 0) return;
+  const remaining = consumeLiveSourceSamples(liveSourceSampleCount);
+  pushResampledLiveFrame(sessionId, remaining, inputRate);
+}
+
+function consumeLiveSourceSamples(count: number): Float32Array {
+  const output = new Float32Array(count);
+  let offset = 0;
+  while (offset < count && liveSourceChunks.length > 0) {
+    const head = liveSourceChunks[0];
+    if (!head) break;
+    const needed = count - offset;
+    if (head.length <= needed) {
+      output.set(head, offset);
+      offset += head.length;
+      liveSourceChunks.shift();
+    } else {
+      output.set(head.subarray(0, needed), offset);
+      liveSourceChunks[0] = head.subarray(needed);
+      offset += needed;
+    }
+  }
+  liveSourceSampleCount = Math.max(0, liveSourceSampleCount - offset);
+  return offset === count ? output : output.subarray(0, offset);
+}
+
+function pushResampledLiveFrame(sessionId: string, sourceFrame: Float32Array, inputRate: number): void {
+  if (!liveSegmenter || sourceFrame.length === 0) return;
+  const resampled = resampleToTargetRate(sourceFrame, inputRate, TARGET_SAMPLE_RATE);
+  const frameSize = Math.max(1, Math.floor(TARGET_SAMPLE_RATE * 0.02));
+  for (let offset = 0; offset < resampled.length; offset += frameSize) {
+    const frame = resampled.subarray(offset, Math.min(offset + frameSize, resampled.length));
+    if (frame.length === 0) continue;
+    let sumSquares = 0;
+    for (let index = 0; index < frame.length; index += 1) {
+      const sample = frame[index] ?? 0;
+      sumSquares += sample * sample;
+    }
+    const rms = Math.sqrt(sumSquares / frame.length);
+    const segment = liveSegmenter.pushFrame(frame, rms);
+    if (segment && segment.length > 0) {
+      const segmentIndex = liveSegmentIndex++;
+      const clip = pcmToAudioClip(segment, TARGET_SAMPLE_RATE);
+      const captureSettings = readCaptureSettings(stream);
+      const submission = window.__VAANI_RECORDER__.submitLiveSegment({
+        sessionId,
+        segmentIndex,
+        clip,
+        captureSettings,
+      }).catch(() => undefined);
+      pendingLiveSubmissions.push(submission);
+    }
   }
 }
 
@@ -470,6 +577,12 @@ async function cleanupSession(): Promise<void> {
   activeSessionId = null;
   awaitingFirstFrame = false;
   sessionChunks = [];
+  liveSegmenter?.reset();
+  liveSegmenter = null;
+  liveSegmentIndex = 0;
+  liveSourceChunks = [];
+  liveSourceSampleCount = 0;
+  pendingLiveSubmissions = [];
   ringBuffer.clear();
   paused = false;
   sessionFrames = [];
@@ -531,6 +644,7 @@ function normalizeConfig(config: RecorderConfig | undefined): RecorderConfig {
   return {
     micDeviceId: config?.micDeviceId,
     preWarmMic: config?.preWarmMic ?? false,
+    liveInsertionEnabled: config?.liveInsertionEnabled ?? false,
     captureBackend: config?.captureBackend ?? "renderer",
     captureProcessing: config?.captureProcessing ?? "default",
   };

@@ -23,6 +23,7 @@ import type {
   ProviderAttemptTrace,
   RecorderFailure,
   CaptureLevels,
+  RecorderLiveSegmentSubmission,
   RecorderSubmission,
   SelectionRange,
   Settings,
@@ -48,6 +49,7 @@ import { applyDictionary, cleanupText, clipboardSnippetExpands, hasSpokenContent
 import { detectDictionarySuggestions, isAutoLearnableDictionarySuggestion, isValidDictionarySuggestion } from "@shared/dictionarySuggestions";
 import { buildVocabularyTerms, getTranscriptionTimeoutMs, TranscriptionCancelledError, TranscriptionDeadlineExceededError, TranscriptionChainError, TranscriptionService, type FormatTranscriptTraceResult } from "./transcription";
 import { SessionTimers } from "./dictation/sessionTimers";
+import { LiveInsertionQueue, type LiveInsertionProgress, type ProcessedLiveSegment } from "./dictation/liveInsertionQueue";
 import { decideTranscriptInsertion, finalizeTranscriptDecision } from "./transcriptQuality";
 import { mergeDictationTracePatch } from "./dictationTraceSnapshot";
 import { FORMATTER_KEY_REJECTED_REASON, liveFormattingTimeoutMs, NO_API_KEY_REASON, NO_PROVIDER_REASON } from "./providers/formatting-constants";
@@ -163,6 +165,8 @@ export class DictationService {
   private activePreparedEntry: DictationEntry | null = null;
   // The insertion result already known while its History write runs, so a quit records that result.
   private activeFinishedInsertion: { outcome: DictationInsertionOutcome; entry: DictationEntry; tracePatch: Partial<DictationTrace>; reason?: DictationRejectionReason } | null = null;
+  private liveQueue: LiveInsertionQueue | null = null;
+  private liveSessionDurationSeconds = 0;
   private readonly historyWrites = new Map<string, Promise<boolean>>();
   private readonly terminalTraceSessions = new Set<string>();
 
@@ -268,6 +272,9 @@ export class DictationService {
     this.clearEditWatch();
 
     const sessionId = this.createSessionId();
+    this.liveQueue?.cancel();
+    this.liveQueue = null;
+    this.liveSessionDurationSeconds = 0;
     this.sessionGeneration += 1;
     this.sessionAbortController = new AbortController();
     this.activeSessionId = sessionId;
@@ -319,6 +326,8 @@ export class DictationService {
       || this.state.status === "finalizing" || this.state.status === "transcribing";
     if (!inFlight) { this.resetToIdle(); return; }
     if (this.activeSessionId) this.recorder?.abortRecording?.(this.activeSessionId);
+    this.liveQueue?.cancel();
+    this.liveQueue = null;
     this.sessionAbortController?.abort("user-cancelled");
     if (this.activeSessionId) {
       const sessionId = this.activeSessionId;
@@ -445,6 +454,23 @@ export class DictationService {
       debug("dictation", "submitAudioClip: clip rejected (microphone permission is not granted)");
       this.failSession(payload.sessionId, "Microphone access is not granted. Enable it in System Settings > Privacy & Security > Microphone, then restart Vaani.", "microphone_permission_denied");
       return;
+    }
+
+    const expectedLiveCount = payload.liveSegmentCount;
+    const canUseLiveQueue = Boolean(
+      this.liveQueue && (
+        expectedLiveCount === undefined
+        || this.liveQueue.hasContiguousSegments(expectedLiveCount)
+        || this.liveQueue.getInsertedCount() > 0
+      )
+    );
+    if (canUseLiveQueue && this.liveQueue) {
+      await this.finishLiveSession(payload, snapshot, settings, rawAudioPath, this.sessionAbortController?.signal);
+      return;
+    }
+    if (this.liveQueue) {
+      this.liveQueue.cancel();
+      this.liveQueue = null;
     }
 
     if (!isValidClip(validationClip, settings.minClipDuration)) {
@@ -789,6 +815,364 @@ export class DictationService {
     }
   }
 
+  submitLiveSegment(payload: RecorderLiveSegmentSubmission): void {
+    if (!this.isCurrentSession(payload.sessionId)) return;
+    if (this.state.status !== "recording" && this.state.status !== "finalizing") return;
+    const snapshot = this.activeSessionSettings;
+    if (!snapshot || !snapshot.liveInsertionEnabled || snapshot.dictationMode !== "toggle") return;
+    if (this.getMicrophonePermission() !== "granted") return;
+
+    this.clearAudioFrameTimer();
+    this.rearmStaleSessionGuard();
+
+    if (!this.liveQueue) {
+      this.liveQueue = this.createLiveInsertionQueue(payload.sessionId, snapshot);
+    }
+    this.liveSessionDurationSeconds += payload.clip.durationSeconds;
+    this.liveQueue.enqueue(payload.segmentIndex, payload.clip);
+  }
+
+  private createLiveInsertionQueue(sessionId: string, snapshot: SessionSettingsSnapshot): LiveInsertionQueue {
+    const settings = restoreSessionSettings(snapshot);
+    const operationSignal = this.sessionAbortController?.signal;
+    const initialTarget = this.activeTarget;
+    const initialTargetIdentity = this.activeTargetIdentity;
+    const appProfile = resolveAppProfile(settings.appProfiles ?? [], initialTarget?.appBundleId ?? null);
+    const language = resolveProfileLanguage(appProfile?.language, settings.language);
+    const hintTerms = buildVocabularyTerms(settings);
+
+    const canStillInsert = (): boolean => {
+      if (!this.isCurrentSession(sessionId) || operationSignal?.aborted) return false;
+      if (settings.injectionMode === "clipboard") return false;
+      if (!isExternalTarget(initialTarget)) return false;
+      const currentTarget = this.appDetector.getContext();
+      if (!sameTarget(initialTarget, currentTarget)) return false;
+      if (initialTargetIdentity !== null) {
+        const currentIdentity = safeFocusedElementIdentity();
+        if (currentIdentity === null || currentIdentity !== initialTargetIdentity) return false;
+      }
+      return true;
+    };
+
+    const updatePreparedLiveEntry = (progress: LiveInsertionProgress): void => {
+      if (!this.isCurrentSession(sessionId)) return;
+      this.activePreparedEntry = {
+        id: this.activePreparedEntry?.id ?? crypto.randomUUID(),
+        traceId: this.activeTraceId,
+        timestamp: this.activePreparedEntry?.timestamp ?? new Date().toISOString(),
+        rawText: progress.rawText,
+        formattedText: progress.formattedText,
+        cleanedText: progress.cleanedText,
+        durationSeconds: this.liveSessionDurationSeconds,
+        appBundleId: initialTarget?.appBundleId ?? null,
+        appName: initialTarget?.appName ?? null,
+        language: progress.language,
+        detectedLanguage: progress.detectedLanguage,
+        rawAudioPath: null,
+        injectionStatus: "saved",
+        injectionMethod: null,
+      };
+    };
+
+    return new LiveInsertionQueue({
+      signal: operationSignal,
+      canStillInsert,
+      onSegmentInserted: updatePreparedLiveEntry,
+      processSegment: async (clip, _segmentIndex, signal): Promise<ProcessedLiveSegment | null> => {
+        if (!this.isCurrentSession(sessionId) || signal.aborted) return null;
+        const validationClip = trimSilence(clip, settings.silenceThreshold);
+        const speechGate = evaluateSpeechGate(clip.rmsFrames, clip.pcmData);
+        if (!isValidClip(validationClip, Math.min(settings.minClipDuration, 0.25)) || speechGate.decision === "silent") {
+          return { rawText: "", formattedText: "", cleanedText: "", skipped: true };
+        }
+
+        const transcriptionTimeoutMs = getTranscriptionTimeoutMs(clip);
+        const qualityClip = preGainClip(clip);
+        const transcription = await this.transcription.transcribe(clip, {
+          sessionSettings: snapshot,
+          speechContext: { trimmedDurationSeconds: validationClip.durationSeconds, speechGatePassed: speechGate.decision === "speech" },
+          languageOverride: language,
+          ...(appProfile?.transcriptionProvider ? { providerOverride: appProfile.transcriptionProvider } : {}),
+          retryClip: validationClip,
+          deadlineAt: Date.now() + transcriptionTimeoutMs,
+          signal,
+          rejectResult: (result: TranscriptionResult) => decideTranscriptInsertion(result.rawText, qualityClip, result.quality, hintTerms).action === "retry",
+        });
+        if (!this.isCurrentSession(sessionId) || signal.aborted) return null;
+
+        const qualityDecision = finalizeTranscriptDecision(decideTranscriptInsertion(transcription.rawText, qualityClip, transcription.quality, hintTerms));
+        if (qualityDecision.action === "reject") {
+          return { rawText: "", formattedText: "", cleanedText: "", skipped: true };
+        }
+
+        const cleanupTrace = { correctionsApplied: [] };
+        const correctedText = applyDictionary(stripSoundTags(transcription.rawText), settings, cleanupTrace);
+        if (qualityDecision.action === "save") {
+          const rawForCleanup = settings.cleanupEnabled ? removeSpeechNoise(correctedText) : correctedText;
+          const cleanedText = cleanupText({
+            rawText: rawForCleanup,
+            settings,
+            trace: cleanupTrace,
+            skipCorrections: true,
+            appProfileId: appProfile?.id,
+            placeholderResolver: await snippetPlaceholderResolver(settings, rawForCleanup, appProfile?.id),
+          });
+          if (!hasSpokenContent(cleanedText)) {
+            return { rawText: "", formattedText: "", cleanedText: "", skipped: true };
+          }
+          return {
+            rawText: transcription.rawText,
+            formattedText: transcription.rawText,
+            cleanedText,
+            detectedLanguage: transcription.detectedLanguage ?? null,
+            language: transcription.language,
+          };
+        }
+
+        let formattedText = correctedText;
+        try {
+          const formatTrace = await this.formatTranscriptWithTrace(
+            correctedText,
+            signal,
+            Date.now() + liveFormattingTimeoutMs(snapshot.formattingProvider),
+            snapshot,
+            language,
+          );
+          if (!this.isCurrentSession(sessionId) || signal.aborted) return null;
+          formattedText = formatTrace.text;
+        } catch (error) {
+          if (signal.aborted || error instanceof TranscriptionCancelledError) return null;
+          formattedText = settings.cleanupEnabled ? removeSpeechNoise(correctedText) : correctedText;
+        }
+
+        const cleanedText = cleanupText({
+          rawText: formattedText,
+          settings,
+          trace: cleanupTrace,
+          skipCorrections: true,
+          appProfileId: appProfile?.id,
+          placeholderResolver: await snippetPlaceholderResolver(settings, formattedText, appProfile?.id),
+        });
+        if (!hasSpokenContent(cleanedText)) {
+          return { rawText: "", formattedText: "", cleanedText: "", skipped: true };
+        }
+
+        return {
+          rawText: transcription.rawText,
+          formattedText,
+          cleanedText,
+          detectedLanguage: transcription.detectedLanguage ?? null,
+          language: transcription.language,
+        };
+      },
+      injectSegment: async (text, needsLeadingSpace, _segmentIndex, signal) => {
+        if (!canStillInsert() || signal.aborted) {
+          return { success: false, method: null };
+        }
+        const freshTarget = this.appDetector.getContext();
+        const target = {
+          appBundleId: freshTarget.appBundleId,
+          appName: freshTarget.appName,
+          pid: freshTarget.pid,
+          selection: this.captureSelection(freshTarget),
+        };
+        const textToInject = needsLeadingSpace ? ` ${text}` : text;
+        const injection = await this.injector.inject(textToInject, target, {
+          signal,
+          onDispatch: () => {
+            if (this.isCurrentSession(sessionId)) this.activeInsertionDispatched = true;
+          },
+          isTargetValid: () => !signal.aborted && canStillInsert(),
+        });
+        return { success: injection.success, method: injection.success ? injection.method : null };
+      },
+    });
+  }
+
+  private async finishLiveSession(
+    payload: RecorderSubmission,
+    snapshot: SessionSettingsSnapshot,
+    settings: Settings,
+    rawAudioPath: string | null,
+    operationSignal?: AbortSignal,
+  ): Promise<void> {
+    const queue = this.liveQueue;
+    if (!queue) return;
+
+    const rawTailClip = payload.liveTailClip !== undefined ? payload.liveTailClip : payload.clip;
+    let tailClip: AudioClip | null = null;
+    if (rawTailClip) {
+      const tailValidation = trimSilence(rawTailClip, settings.silenceThreshold);
+      const tailGate = evaluateSpeechGate(rawTailClip.rmsFrames, rawTailClip.pcmData);
+      const hasRemainingSpeech = isValidClip(tailValidation, Math.min(settings.minClipDuration, 0.25)) && tailGate.decision !== "silent";
+      if (hasRemainingSpeech) {
+        tailClip = rawTailClip;
+        this.liveSessionDurationSeconds += rawTailClip.durationSeconds;
+      }
+    }
+
+    if (settings.retainFailedAudio && this.settings.get().retainFailedAudio) {
+      const fullValidation = trimSilence(payload.clip, settings.silenceThreshold);
+      const fullGate = evaluateSpeechGate(payload.clip.rmsFrames, payload.clip.pcmData);
+      if (queue.getInsertedCount() > 0 || (isValidClip(fullValidation, Math.min(settings.minClipDuration, 0.25)) && fullGate.decision !== "silent")) {
+        try {
+          await this.retainRecoveryAudio(payload.sessionId, payload.clip);
+        } catch (error) {
+          debug("recovery", "audio spooling failed; continuing with text recovery", { sessionId: payload.sessionId, message: error instanceof Error ? error.message : String(error) });
+        }
+      }
+    }
+
+    await this.transitionRecovery(payload.sessionId, "captured");
+    await this.transitionRecovery(payload.sessionId, "transcribing");
+    if (!this.isCurrentSession(payload.sessionId) || operationSignal?.aborted) return;
+
+    this.setState({ status: "transcribing", sessionId: payload.sessionId });
+    const timeoutBudgetMs = getTranscriptionTimeoutMs(payload.clip) + liveFormattingTimeoutMs(snapshot.formattingProvider) + STALE_GUARD_GRACE_MS;
+    this.armStaleSessionGuard(payload.sessionId, Math.max(STALE_SESSION_TIMEOUT_MS, timeoutBudgetMs));
+
+    try {
+      const result = await queue.finish(tailClip, payload.liveSegmentCount);
+      if (!this.isCurrentSession(payload.sessionId) || operationSignal?.aborted) return;
+      this.liveQueue = null;
+
+      if (!hasSpokenContent(result.cleanedText)) {
+        if (result.insertedCount === 0 && result.failedCount > 0) {
+          this.failSession(payload.sessionId, "Transcription failed. Please try again.", "transcription_error");
+          return;
+        }
+        this.failSession(payload.sessionId, "No speech detected. Try speaking louder or closer to the microphone.", "no_speech");
+        return;
+      }
+
+      const target = this.appDetector.getContext();
+      const entryBase: Omit<DictationEntry, "injectionStatus" | "injectionMethod"> = {
+        id: this.activePreparedEntry?.id ?? crypto.randomUUID(),
+        traceId: await this.traceIdForSession(payload.sessionId),
+        timestamp: this.activePreparedEntry?.timestamp ?? new Date().toISOString(),
+        rawText: result.rawText,
+        formattedText: result.formattedText,
+        cleanedText: result.cleanedText,
+        durationSeconds: payload.liveSegmentCount !== undefined
+          ? payload.clip.durationSeconds
+          : Math.max(payload.clip.durationSeconds, this.liveSessionDurationSeconds),
+        appBundleId: this.activeTarget?.appBundleId ?? target.appBundleId,
+        appName: this.activeTarget?.appName ?? target.appName,
+        language: result.language,
+        detectedLanguage: result.detectedLanguage,
+        rawAudioPath,
+      };
+      this.activePreparedEntry = { ...entryBase, injectionStatus: "saved", injectionMethod: null };
+
+      if (settings.injectionMode === "clipboard") {
+        await this.transitionRecovery(payload.sessionId, "transcript_ready", {
+          text: { rawTranscript: result.rawText },
+          signal: operationSignal,
+        });
+        await this.transitionRecovery(payload.sessionId, "text_ready", {
+          text: { formattedText: result.formattedText, cleanedText: result.cleanedText },
+          signal: operationSignal,
+        });
+        const copied = await this.copyText(result.cleanedText).catch(() => false);
+        await this.finishActiveInsertion(payload.sessionId, copied ? "copy-only" : "failed", {
+          ...entryBase,
+          injectionStatus: "saved",
+          injectionMethod: null,
+        }, {
+          injectionMethod: null,
+          stages: { rawTranscript: result.rawText, cleanedText: result.cleanedText, injectionStrategy: "none" },
+        }, copied ? undefined : "insertion_failed", result.detectedLanguage || result.language, undefined, "Clipboard", copied);
+        return;
+      }
+
+      if (result.insertedCount > 0 && result.failedCount === 0 && !result.hasGap) {
+        await this.transitionRecovery(payload.sessionId, "transcript_ready", {
+          text: { rawTranscript: result.rawText },
+          signal: operationSignal,
+        });
+        await this.transitionRecovery(payload.sessionId, "text_ready", {
+          text: { formattedText: result.formattedText, cleanedText: result.cleanedText },
+          signal: operationSignal,
+        });
+        await this.transitionRecovery(payload.sessionId, "inserting", {
+          text: { formattedText: result.formattedText, cleanedText: result.cleanedText },
+          signal: operationSignal,
+        });
+        await this.recordRecoveryInsertionOutcome(payload.sessionId, "delivered", result.lastInjectionMethod, undefined, undefined);
+        await this.finishActiveInsertion(payload.sessionId, "verified", {
+          ...entryBase,
+          injectionStatus: "injected",
+          injectionMethod: result.lastInjectionMethod,
+        }, {
+          injectionMethod: result.lastInjectionMethod,
+          stages: {
+            rawTranscript: result.rawText,
+            cleanedText: result.cleanedText,
+            injectedText: result.cleanedText,
+            injectionStrategy: result.lastInjectionMethod ?? "none",
+          },
+        }, undefined, result.detectedLanguage || result.language, "delivered");
+        return;
+      }
+
+      const recoveryRaw = result.insertedCount > 0 ? result.uninsertedRawText : result.rawText;
+      const recoveryFormatted = result.insertedCount > 0 ? result.uninsertedFormattedText : result.formattedText;
+      const recoveryCleaned = result.insertedCount > 0 ? result.uninsertedText : result.cleanedText;
+      if (hasSpokenContent(recoveryCleaned)) {
+        await this.transitionRecovery(payload.sessionId, "transcript_ready", {
+          text: { rawTranscript: recoveryRaw },
+          signal: operationSignal,
+        });
+        await this.transitionRecovery(payload.sessionId, "text_ready", {
+          text: { formattedText: recoveryFormatted, cleanedText: recoveryCleaned },
+          signal: operationSignal,
+        });
+      } else {
+        await this.transitionRecovery(payload.sessionId, "transcript_ready", { signal: operationSignal });
+        await this.transitionRecovery(payload.sessionId, "text_ready", { signal: operationSignal });
+      }
+
+      if (result.focusLost && result.insertedCount === 0) {
+        const failure = await this.recordFailedActiveInsertion(payload.sessionId, null, "stale_target");
+        await this.finishActiveInsertion(payload.sessionId, "refused", {
+          ...entryBase,
+          injectionStatus: "saved",
+          injectionMethod: null,
+        }, {
+          injectionMethod: null,
+          stages: {
+            rawTranscript: result.rawText,
+            cleanedText: result.cleanedText,
+            injectedText: result.cleanedText,
+            injectionStrategy: "none",
+          },
+        }, "insertion_failed", result.detectedLanguage || result.language, failure.outcome);
+        return;
+      }
+
+      const detail = result.focusLost ? "stale_target" : "insertion_failed";
+      const outcome: DictationInsertionOutcome = result.insertedCount > 0 ? "unconfirmed" : "failed";
+      const failure = await this.recordFailedActiveInsertion(payload.sessionId, result.lastInjectionMethod, detail);
+      await this.finishActiveInsertion(payload.sessionId, outcome, {
+        ...entryBase,
+        injectionStatus: "saved",
+        injectionMethod: null,
+      }, {
+        injectionMethod: null,
+        stages: {
+          rawTranscript: result.rawText,
+          cleanedText: result.cleanedText,
+          injectedText: result.cleanedText,
+          injectionStrategy: result.lastInjectionMethod ?? "none",
+        },
+      }, "insertion_failed", result.detectedLanguage || result.language, failure.outcome);
+    } catch (error) {
+      if (!this.isCurrentSession(payload.sessionId) || operationSignal?.aborted) return;
+      const message = error instanceof Error ? error.message : "Dictation failed.";
+      this.failSession(payload.sessionId, message, "transcription_error");
+    }
+  }
+
   reportRecorderReady(): void {}
 
   handleRecorderFailure(payload: RecorderFailure, partialClip?: AudioClip): void {
@@ -803,6 +1187,8 @@ export class DictationService {
 
   reportHotkeyUnavailable(message: string): void {
     // Cancel queued starts and active capture before clearing the session.
+    this.liveQueue?.cancel();
+    this.liveQueue = null;
     if (this.activeSessionId && this.isLiveSession()) this.recorder?.abortRecording?.(this.activeSessionId);
     this.clearTimers();
     const statusMessage = message;
@@ -1157,6 +1543,8 @@ export class DictationService {
     const sessionAbortController = this.sessionAbortController;
     const recorder = this.recorder;
     const fencedGeneration = this.sessionGeneration + 1;
+    this.liveQueue?.cancel();
+    this.liveQueue = null;
     recorder?.abortRecording?.(sessionId);
     sessionAbortController?.abort("lifecycle-interruption");
     this.sessionGeneration = fencedGeneration;
@@ -1595,6 +1983,8 @@ export class DictationService {
 
   private failSession(sessionId: string, message: string, reason: DictationRejectionReason = "transcription_error", providerAttempts: ProviderAttemptTrace[] = [], signal?: AbortSignal, errorClass?: RecoveryErrorClass, tracePatch: Partial<DictationTrace> = {}): void {
     if (!this.isCurrentSession(sessionId)) return;
+    this.liveQueue?.cancel();
+    this.liveQueue = null;
     // Release the mic, including a start that is still opening.
     if (this.isCaptureStage()) this.recorder?.abortRecording?.(sessionId);
     void this.transitionRecovery(sessionId, "recoverable", { error: { class: errorClass ?? recoveryErrorClass(reason), detail: message }, providerAttempts: providerAttempts.map(mapProviderAttempt), signal });
@@ -1610,6 +2000,9 @@ export class DictationService {
   }
 
   private resetToIdle(): void {
+    this.liveQueue?.cancel();
+    this.liveQueue = null;
+    this.liveSessionDurationSeconds = 0;
     if (this.activeSessionId) {
       if (this.isCaptureStage()) this.recorder?.abortRecording?.(this.activeSessionId);
     }
@@ -1666,6 +2059,8 @@ export class DictationService {
 
   destroy(): void {
     this.cancelRecoveryActions("destroyed");
+    this.liveQueue?.cancel();
+    this.liveQueue = null;
     this.sessionAbortController?.abort("destroyed");
     this.clearResetTimer();
     this.clearFinalizationTimer();
@@ -1688,6 +2083,8 @@ export class DictationService {
     const dispatched = this.activeInsertionDispatched;
     const outcome: DictationInsertionOutcome = known?.outcome ?? (dispatched && entry ? "unconfirmed" : this.activeInsertionPrepared ? "refused" : "failed");
     this.clearTimers();
+    this.liveQueue?.cancel();
+    this.liveQueue = null;
     if (this.isCaptureStage()) this.recorder?.abortRecording?.(sessionId);
     this.sessionAbortController?.abort("app-quit");
     // The trace goes first: quit gives the whole flush only 3 s, and a slow History write must not leave it "started".

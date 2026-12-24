@@ -378,6 +378,7 @@ export class NativeCaptureService implements RecorderCommands {
     return {
       micDeviceId: config.micDeviceId,
       preWarmMic: config.preWarmMic ?? false,
+      liveInsertionEnabled: config.liveInsertionEnabled ?? false,
       captureBackend: config.captureBackend ?? "renderer",
       captureProcessing: config.captureProcessing ?? "default",
     };

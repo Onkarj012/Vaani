@@ -5,7 +5,7 @@ import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import { dirname, join } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import type { MacOSPermissionState, PermissionStatus, UpdateNotificationPayload } from "@shared/types";
+import type { MacOSPermissionState, PermissionStatus, RecorderConfig, UpdateNotificationPayload } from "@shared/types";
 import { DictationService } from "./dictation";
 import { HotkeyManager } from "./hotkeys";
 import { registerIpcHandlers } from "./ipc";
@@ -450,13 +450,19 @@ async function bootstrap(): Promise<void> {
   mainWindow = createMainWindow(() => trayReady);
   configureRendererLifecycle(mainWindow);
 
+  const getRecorderConfig = (): RecorderConfig => {
+    const current = settings.get();
+    return {
+      micDeviceId: current.micDeviceId,
+      preWarmMic: current.preWarmMic,
+      liveInsertionEnabled: Boolean(current.liveInsertionEnabled && current.dictationMode === "toggle"),
+      captureBackend: current.captureBackend,
+      captureProcessing: current.captureProcessing,
+    };
+  };
+
   overlayController = new OverlayController();
-  const rendererRecorder = new RecorderWindowController(() => ({
-    micDeviceId: settings.get().micDeviceId,
-    preWarmMic: settings.get().preWarmMic,
-    captureBackend: settings.get().captureBackend,
-    captureProcessing: settings.get().captureProcessing,
-  }));
+  const rendererRecorder = new RecorderWindowController(getRecorderConfig);
   configureMediaPermissions(() => [
     mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
     rendererRecorder.getWindow()?.webContents ?? null,
@@ -473,12 +479,7 @@ async function bootstrap(): Promise<void> {
 
   let dictation: DictationService;
   const nativeCapture = new NativeCaptureService(
-    () => ({
-      micDeviceId: settings.get().micDeviceId,
-      preWarmMic: settings.get().preWarmMic,
-      captureBackend: settings.get().captureBackend,
-      captureProcessing: settings.get().captureProcessing,
-    }),
+    getRecorderConfig,
     {
       reportRecorderStarted: (sessionId) => dictation.reportRecorderStarted(sessionId),
       submitAudioClip: (payload) => dictation.submitAudioClip(payload),
@@ -493,12 +494,7 @@ async function bootstrap(): Promise<void> {
     }
   );
   recorderController = new CaptureBackendController(
-    () => ({
-      micDeviceId: settings.get().micDeviceId,
-      preWarmMic: settings.get().preWarmMic,
-      captureBackend: settings.get().captureBackend,
-      captureProcessing: settings.get().captureProcessing,
-    }),
+    getRecorderConfig,
     nativeCapture,
     rendererRecorder
   );
@@ -613,13 +609,8 @@ async function bootstrap(): Promise<void> {
       }
       if ("capsuleDesign" in patch && patch.capsuleDesign) overlayController?.setCapsuleDesign(patch.capsuleDesign);
       if ("showInDock" in patch) syncAppPresentation();
-      if ("micDeviceId" in patch || "preWarmMic" in patch || "captureBackend" in patch || "captureProcessing" in patch) {
-        recorderController?.updateConfig({
-          micDeviceId: settings.get().micDeviceId,
-          preWarmMic: settings.get().preWarmMic,
-          captureBackend: settings.get().captureBackend,
-          captureProcessing: settings.get().captureProcessing,
-        });
+      if ("micDeviceId" in patch || "preWarmMic" in patch || "liveInsertionEnabled" in patch || "dictationMode" in patch || "captureBackend" in patch || "captureProcessing" in patch) {
+        recorderController?.updateConfig(getRecorderConfig());
       }
       if ("offlineMode" in patch) trayController.setOfflineMode(patch.offlineMode === "always-offline");
       if ("localWhisperModel" in patch && patch.localWhisperModel) {
