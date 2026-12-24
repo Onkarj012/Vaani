@@ -12,6 +12,14 @@ Entry format:
 
 ---
 
+## 2026-12-25 — Main window no longer keeps audio bars in state or context; the overlay keeps its own waveform path
+- rejected: keeping `bars` in AppRoot state and the shared context and memoizing pages (no page reads it, so memoizing only hides the cost); removing the preload `onAudioLevel` API or the IPC channel (out of scope, the main process still sends it)
+- why: no main-window page reads `bars`, and each audio frame (about every 50 ms) rerendered every page that uses the context
+- source: T3 thread "mcp:launch:9dbcd442a6bf2a6cdbd924cf9129d9f8a62b6f9aeeaa47014bc334b3b1a9b293"
+- status: active
+
+---
+
 ## 2026-10-24 — Track cleanup regressions with an offline comparison of saved baseline and candidate reports
 - rejected: a new evaluation framework, scheduled paid runs, automatic baseline replacement, and folding production cleanup fixes into this PR
 - why: the user wants regressions measured during ongoing quality work without turning every change into a long testing campaign. Reuse #43's JSON, compare each clip, and keep model calls separate. Require a declared experiment for recorded configuration/model differences; label legacy configuration gaps instead of claiming verified comparability. Metric changes do not establish meaning preservation.

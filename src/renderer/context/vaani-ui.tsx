@@ -95,7 +95,6 @@ interface VaaniUiContextValue {
   theme: ThemeId;
   setTheme: (theme: ThemeId) => void;
   dictation: DictationState;
-  bars: number[];
   settings: Settings;
   settingsLoading: boolean;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
@@ -145,7 +144,6 @@ const VaaniUiContext = createContext<VaaniUiContextValue | null>(null);
 export function VaaniUiProvider({
   children,
   dictation,
-  bars,
   settings,
   settingsLoading,
   updateSettings,
@@ -155,7 +153,6 @@ export function VaaniUiProvider({
 }: {
   children: ReactNode;
   dictation: DictationState;
-  bars: number[];
   settings: Settings;
   settingsLoading: boolean;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
@@ -326,7 +323,6 @@ export function VaaniUiProvider({
     theme,
     setTheme,
     dictation,
-    bars,
     settings,
     settingsLoading,
     updateSettings,
@@ -372,7 +368,6 @@ export function VaaniUiProvider({
   }), [
     addDictionaryWord,
     addSnippet,
-    bars,
     checkForUpdates,
     copyHistoryEntry,
     dictation,
