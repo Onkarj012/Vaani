@@ -46,7 +46,7 @@ import { SettingsStore } from "./store/settings";
 import { CredentialsStore } from "./store/credentials";
 import { applyDictionary, cleanupText, clipboardSnippetExpands, hasSpokenContent, removeSpeechNoise, stripSoundTags } from "./text/cleanup";
 import { detectDictionarySuggestions, isAutoLearnableDictionarySuggestion, isValidDictionarySuggestion } from "@shared/dictionarySuggestions";
-import { buildVocabularyTerms, getTranscriptionTimeoutMs, TranscriptionCancelledError, TranscriptionDeadlineExceededError, TranscriptionChainError, TranscriptionService, type FormatTranscriptTraceResult } from "./transcription";
+import { buildVocabularyTerms, getTranscriptionTimeoutMs, shouldFallBackAfterSuspicious, TranscriptionCancelledError, TranscriptionDeadlineExceededError, TranscriptionChainError, TranscriptionService, type FormatTranscriptTraceResult } from "./transcription";
 import { SessionTimers } from "./dictation/sessionTimers";
 import { decideTranscriptInsertion, finalizeTranscriptDecision } from "./transcriptQuality";
 import { mergeDictationTracePatch } from "./dictationTraceSnapshot";
@@ -490,7 +490,13 @@ export class DictationService {
           retryClip: validationClip,
           deadlineAt: transcriptionDeadlineAt,
           signal: operationSignal,
-        rejectResult: (result: TranscriptionResult) => decideTranscriptInsertion(result.rawText, qualityClip, result.quality, hintTerms).action === "retry",
+        rejectResult: (result: TranscriptionResult) => {
+          const decision = decideTranscriptInsertion(result.rawText, qualityClip, result.quality, hintTerms);
+          if (decision.action !== "retry") return false;
+          // Short clips failing only on Whisper logprob skip the slow fallback; hallucinations, hint echoes, and no-speech still fall back.
+          if (decision.reason === "provider-low-logprob" && !shouldFallBackAfterSuspicious(result, payload.clip)) return false;
+          return true;
+        },
       });
       if (!this.isCurrentSession(payload.sessionId) || operationSignal?.aborted) return;
       void this.patchTrace(payload.sessionId, { sttDoneAt: new Date().toISOString() });

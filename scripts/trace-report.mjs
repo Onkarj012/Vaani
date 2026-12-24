@@ -151,6 +151,47 @@ function successRows(traces) {
     });
 }
 
+const SECOND_ATTEMPT_LABELS = ["key/auth", "network/timeout", "low confidence ≤2 s", "low confidence >2 s", "other"];
+const SHORT_CLIP_SECONDS = 2.0;
+const AUTH_ERROR_PATTERN = /401|403|unauthorized|auth|invalid api key|incorrect api key|rejected the api key|api key.*rejected/i;
+const NETWORK_ERROR_PATTERN = /timeout|timed out|network|fetch failed|econn|did not answer in time/i;
+const NETWORK_ERROR_CLASSES = new Set(["timeout", "transient_network"]);
+
+// Clip length from the trace's audio quality, or null when neither field holds a number.
+function clipSeconds(trace) {
+  const seconds = trace.trimmedAudio?.durationSeconds ?? trace.rawAudio?.durationSeconds;
+  return typeof seconds === "number" && Number.isFinite(seconds) ? seconds : null;
+}
+
+// Why the first attempt led to a second one. Reads error fields for matching only; never prints them.
+function firstAttemptReason(trace, first) {
+  if (first.success !== true) {
+    const error = typeof first.error === "string" ? first.error : "";
+    if (first.errorClass === "authentication" || AUTH_ERROR_PATTERN.test(error)) return "key/auth";
+    if (NETWORK_ERROR_CLASSES.has(first.errorClass) || NETWORK_ERROR_PATTERN.test(error)) return "network/timeout";
+    return "other";
+  }
+  const seconds = clipSeconds(trace);
+  if (seconds === null) return "other";
+  return seconds <= SHORT_CLIP_SECONDS ? "low confidence ≤2 s" : "low confidence >2 s";
+}
+
+// Counts first-attempt reasons across dictations with two or more provider attempts. Never prints transcript text.
+function secondAttemptRows(traces) {
+  const counts = new Map(SECOND_ATTEMPT_LABELS.map((label) => [label, 0]));
+  let total = 0;
+  for (const trace of traces) {
+    const attempts = attemptsOf(trace);
+    if (attempts.length < 2) continue;
+    total += 1;
+    const label = firstAttemptReason(trace, attempts[0]);
+    counts.set(label, counts.get(label) + 1);
+  }
+  if (total === 0) return ["  none"];
+  return [...counts.entries()].map(([label, count]) =>
+    `  ${cell(label, 20)} ${cell(count, 5, true)}  ${cell(((count / total) * 100).toFixed(1), 5, true)}%`);
+}
+
 // Prints the whole report for the selected traces.
 function printReport(file, traces) {
   const builds = new Map();
@@ -171,6 +212,8 @@ function printReport(file, traces) {
   console.log(requestRows(traces).join("\n") || "  none");
   console.log("\nSuccessful attempts by provider and model:");
   console.log(successRows(traces).join("\n") || "  none");
+  console.log("\nSecond STT attempt reasons (first attempt, dictations with 2+ attempts):");
+  console.log(secondAttemptRows(traces).join("\n"));
 }
 
 const options = parseArgs(process.argv.slice(2));

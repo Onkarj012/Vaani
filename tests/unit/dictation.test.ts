@@ -20,6 +20,8 @@ import { nativeBridge } from "@main/nativeBridge";
 import { settlePendingCaretMove } from "@main/injection/clipboard";
 import type { InjectionOptions, InjectionTarget } from "@main/injection";
 import { TranscriptionChainError, TranscriptionDeadlineExceededError, TranscriptionService, type TranscribeOptions } from "@main/transcription";
+import { GroqSttProvider } from "@main/providers/groq/groqStt";
+import { OpenRouterSttProvider } from "@main/providers/openrouter/openRouterStt";
 
 vi.mock("electron", () => ({
   app: {
@@ -3133,5 +3135,122 @@ describe("recording length cap", () => {
     advanceWithFrames(service, 20_000);
     expect(recorder.stopRecording).toHaveBeenCalledWith(laterSessionId);
     expect(recorder.stopRecording).toHaveBeenCalledOnce();
+  });
+});
+
+describe("short low-confidence live dictation fallback", () => {
+  function shortSpeechClip(durationSeconds = 1.25): AudioClip {
+    const sampleCount = Math.round(16_000 * durationSeconds);
+    return pcmToAudioClip(new Float32Array(sampleCount).map((_, index) => (index % 2 === 0 ? 0.1 : -0.1)), 16_000);
+  }
+
+  function setupLiveTranscription(customCorrections: Settings["customCorrections"] = []) {
+    const traceDeps = createTraceDeps();
+    const { service, settings, transcription, injector } = createDictationService({ traces: traceDeps.traces });
+    const liveSettings: Settings = {
+      ...DEFAULT_SETTINGS,
+      transcriptionProvider: "groq",
+      formattingProvider: "none",
+      failoverEnabled: true,
+      groqApiKey: "groq-key",
+      providerApiKeys: [{ providerId: "openrouter", key: "openrouter-key" }],
+      customCorrections,
+    };
+    settings.get.mockReturnValue(liveSettings);
+    const realTranscription = new TranscriptionService(() => liveSettings);
+    transcription.transcribe.mockImplementation(realTranscription.transcribe.bind(realTranscription));
+    return { service, injector, getTrace: traceDeps.getTrace };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("does not trigger fallback for a 1.25 s live dictation with provider-low-logprob only", async () => {
+    const { service, injector, getTrace } = setupLiveTranscription();
+    const groqSpy = vi.spyOn(GroqSttProvider, "transcribe").mockResolvedValue({
+      rawText: "Yes",
+      formattedText: "Yes",
+      language: "en",
+      quality: {
+        provider: "groq",
+        attemptCount: 1,
+        supportsConfidence: true,
+        avgLogprob: -1.5,
+        noSpeechProbability: 0,
+        transcriptLength: 3,
+      },
+    });
+    const openRouterSpy = vi.spyOn(OpenRouterSttProvider, "transcribe").mockResolvedValue({
+      rawText: "fallback",
+      formattedText: "fallback",
+      language: "en",
+    });
+
+    await submitClip(service, shortSpeechClip(1.25));
+
+    expect(groqSpy).toHaveBeenCalledOnce();
+    expect(openRouterSpy).not.toHaveBeenCalled();
+    expect(getTrace()?.providerAttempts).toHaveLength(1);
+    expect(injector.inject).toHaveBeenCalledWith("Yes.", expect.anything(), expect.anything());
+  });
+
+  it("still triggers fallback on a 1.25 s live clip for vocabulary-hint-echo", async () => {
+    const { service, getTrace } = setupLiveTranscription([
+      { spoken: "Onkar", written: "Onkar", enabled: true },
+      { spoken: "Vaani", written: "Vaani", enabled: true },
+    ]);
+    const groqSpy = vi.spyOn(GroqSttProvider, "transcribe").mockResolvedValue({
+      rawText: "Onkar Vaani",
+      formattedText: "Onkar Vaani",
+      language: "en",
+      quality: {
+        provider: "groq",
+        attemptCount: 1,
+        supportsConfidence: true,
+        avgLogprob: -0.8,
+        noSpeechProbability: 0,
+        transcriptLength: 11,
+      },
+    });
+    const openRouterSpy = vi.spyOn(OpenRouterSttProvider, "transcribe").mockResolvedValue({
+      rawText: "hello world",
+      formattedText: "hello world",
+      language: "en",
+    });
+
+    await submitClip(service, shortSpeechClip(1.25));
+
+    expect(groqSpy).toHaveBeenCalledOnce();
+    expect(openRouterSpy).toHaveBeenCalledOnce();
+    expect(getTrace()?.providerAttempts).toHaveLength(2);
+  });
+
+  it("still triggers fallback on a 1.25 s live clip for common-silence-hallucination", async () => {
+    const { service, getTrace } = setupLiveTranscription();
+    const groqSpy = vi.spyOn(GroqSttProvider, "transcribe").mockResolvedValue({
+      rawText: "thank you",
+      formattedText: "thank you",
+      language: "en",
+      quality: {
+        provider: "groq",
+        attemptCount: 1,
+        supportsConfidence: true,
+        avgLogprob: -1.5,
+        noSpeechProbability: 0,
+        transcriptLength: 9,
+      },
+    });
+    const openRouterSpy = vi.spyOn(OpenRouterSttProvider, "transcribe").mockResolvedValue({
+      rawText: "hello world",
+      formattedText: "hello world",
+      language: "en",
+    });
+
+    await submitClip(service, shortSpeechClip(1.25));
+
+    expect(groqSpy).toHaveBeenCalledOnce();
+    expect(openRouterSpy).toHaveBeenCalledOnce();
+    expect(getTrace()?.providerAttempts).toHaveLength(2);
   });
 });
