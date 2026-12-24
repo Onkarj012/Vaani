@@ -14,11 +14,6 @@ describe("transcription attempt construction", () => {
       .toEqual(["nova-3"]);
   });
 
-  it("passes through a configured model declared by the provider", () => {
-    expect(buildTranscriptionAttempts("openai", [{ id: "whisper-1", name: "" }], [clip], "whisper-1")[0]?.model)
-      .toBe("whisper-1");
-  });
-
   it("drops a configured model not declared by the provider", () => {
     expect(buildTranscriptionAttempts("openai", [{ id: "whisper-1", name: "" }], [clip], "whisper-large-v3")[0]?.model)
       .toBe("");

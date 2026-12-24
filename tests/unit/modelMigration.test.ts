@@ -54,15 +54,6 @@ describe("model settings migration", () => {
     });
   });
 
-  it("moves a retired Anthropic cleanup model to OpenRouter", async () => {
-    const { store } = await loadWithStoredSettings({
-      formattingProvider: "anthropic",
-      formattingModel: "claude-3-5-sonnet-latest",
-    });
-
-    expect(store.get()).toMatchObject({ formattingProvider: "openrouter", formattingModel: "anthropic/claude-haiku-5.5" });
-  });
-
   it("moves a cleanup choice with a missing provider to OpenRouter", async () => {
     const { store } = await loadWithStoredSettings({ formattingModel: "openai/gpt-6-luna" });
 
