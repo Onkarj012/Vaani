@@ -1,19 +1,40 @@
 import { recoveryReadinessMessage } from "@shared/recoveryReadiness";
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Search, Copy, RotateCcw, Trash2, Clock, Type, X, Check, AudioLines, Edit3, FileWarning, RefreshCw, Globe, Play, ShieldAlert } from 'lucide-react'
-import { useVaaniUi } from '@renderer/context/vaani-ui'
+import { useVaaniUi, type HistoryItemView } from '@renderer/context/vaani-ui'
 import { Card } from '@renderer/components/ui/card'
 import { Input, Textarea } from '@renderer/components/ui/input'
 import { Button } from '@renderer/components/ui/button'
 import type { DictationTrace } from '@shared/types'
 import { getLanguageLabel } from '@shared/defaults'
 import { createRecoveryActionRunner, dedupeRecoveryEntries, deriveRecoveryItem, filterRecoveryItems, matchesRecoverySearch, type RecoveryAction, type RecoveryFilter } from '@renderer/lib/recoveryDerivations'
+import { isBeyondFirstBatch, useBatchedRows, visibleRows } from '@renderer/hooks/useBatchedRows'
 
 type TraceLoadState = DictationTrace | null | 'loading'
 
 const container = { hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.05 } } }
 const item = { hidden: { opacity: 0, y: 14 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4 } } }
+
+async function copyBugReport(entryId: string) {
+  const report = await window.vaani.exportBugReport(entryId)
+  await window.vaani.copyText(JSON.stringify(report, null, 2))
+}
+
+// Row callbacks keep one identity for the life of the page, so memoized rows skip re-renders.
+// They read the latest context functions when called, through a ref that a layout effect refreshes after each commit.
+interface RowActions {
+  changeEdit: (text: string) => void
+  startEdit: (item: HistoryItemView) => void
+  cancelEdit: () => void
+  save: (id: string, text: string) => void
+  toggleExpanded: (id: string) => void
+  copy: (text: string) => void
+  reinject: (id: string) => void
+  retry: (id: string) => void
+  report: (id: string) => void
+  remove: (id: string) => void
+}
 
 export default function History() {
   const { historyItems, updateHistoryEntry, deleteHistoryEntry, reinjectHistoryEntry, retryHistoryEntry, copyHistoryEntry, recoveryReadiness, recoveryEntries, reloadHistory, retryRecoveryTranscription, retryRecoveryFormatting, useRawRecoveryTranscript, retryRecoveryInsertion, copyRecoveryEntry, playRecoveryAudio, deleteRecoveryAudio, discardRecoveryEntry } = useVaaniUi()
@@ -36,12 +57,15 @@ export default function History() {
   ))
 
   const groups = ['Today', 'Yesterday', 'This Week', 'Earlier']
+  const query = searchQuery.toLowerCase()
+  const matches = historyItems.filter((it) => it.text.toLowerCase().includes(query))
+  const { count, hasMore, setSentinel } = useBatchedRows(matches.length, searchQuery)
+  const visible = visibleRows(matches, count, (it) => it.id === editingId || it.id === expandedId)
   const grouped = groups
     .map((group) => ({
       date: group,
-      items: historyItems
-        .filter((it) => it.group === group)
-        .filter((it) => it.text.toLowerCase().includes(searchQuery.toLowerCase())),
+      firstIndex: matches.findIndex((it) => it.group === group),
+      items: visible.filter((it) => it.group === group),
     }))
     .filter((group) => group.items.length > 0)
   const recoveryItems = useMemo(
@@ -72,10 +96,22 @@ export default function History() {
     })
   }
 
-  const handleSave = () => {
-    if (editingId) void updateHistoryEntry(editingId, editText)
-    setEditingId(null)
-  }
+  const latest = useRef({ updateHistoryEntry, deleteHistoryEntry, reinjectHistoryEntry, retryHistoryEntry, copyHistoryEntry })
+  useLayoutEffect(() => {
+    latest.current = { updateHistoryEntry, deleteHistoryEntry, reinjectHistoryEntry, retryHistoryEntry, copyHistoryEntry }
+  })
+  const [actions] = useState<RowActions>(() => ({
+    changeEdit: (text) => setEditText(text),
+    startEdit: (item) => { setEditingId(item.id); setEditText(item.text) },
+    cancelEdit: () => setEditingId(null),
+    save: (id, text) => { void latest.current.updateHistoryEntry(id, text); setEditingId(null) },
+    toggleExpanded: (id) => setExpandedId((current) => (current === id ? null : id)),
+    copy: (text) => { void latest.current.copyHistoryEntry(text) },
+    reinject: (id) => { void latest.current.reinjectHistoryEntry(id) },
+    retry: (id) => { void latest.current.retryHistoryEntry(id) },
+    report: (id) => { void copyBugReport(id) },
+    remove: (id) => { void latest.current.deleteHistoryEntry(id) },
+  }))
 
   useEffect(() => {
     const item = historyItems.find((candidate) => candidate.id === expandedId)
@@ -90,11 +126,6 @@ export default function History() {
         setTraces((current) => ({ ...current, [traceId]: null }))
       })
   }, [expandedId, historyItems, traces])
-
-  const copyBugReport = async (entryId: string) => {
-    const report = await window.vaani.exportBugReport(entryId)
-    await window.vaani.copyText(JSON.stringify(report, null, 2))
-  }
 
   return (
     <motion.div variants={container} initial="hidden" animate="visible" className="mx-auto max-w-6xl space-y-7">
@@ -136,7 +167,7 @@ export default function History() {
           </motion.div>
         ) : (
           grouped.map((group) => (
-            <motion.div key={group.date} variants={item}>
+            <motion.div key={group.date} variants={item} initial={isBeyondFirstBatch(group.firstIndex) ? false : undefined}>
               <div className="mb-4 flex items-center gap-3">
                 <h2 className="label-meta text-[11px] text-muted">{group.date}</h2>
                 <div className="h-px flex-1 bg-line" />
@@ -144,70 +175,95 @@ export default function History() {
 
               <div className="space-y-3">
                 {group.items.map((it) => (
-                  <Card key={it.id} hover className="p-5">
-                    {editingId === it.id ? (
-                      <div className="space-y-3">
-                        <Textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={3} />
-                        <div className="flex items-center justify-end gap-2">
-                          <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>Cancel</Button>
-                          <Button variant="accent" size="sm" onClick={handleSave}><Check size={14} />Save</Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <p className={`text-sm leading-relaxed text-ink/85 ${expandedId === it.id ? '' : 'line-clamp-2'}`}>{it.text}</p>
-                        {it.text.length > 150 && (
-                          <button
-                            onClick={() => setExpandedId(expandedId === it.id ? null : it.id)}
-                            className="mt-2 text-xs font-semibold text-accent transition-colors hover:text-accent-strong"
-                          >
-                            {expandedId === it.id ? 'Show less' : 'Show more'}
-                          </button>
-                        )}
-                        {expandedId === it.id && it.traceId && (
-                          <Diagnostics trace={resolvedTrace(traces[it.traceId])} />
-                        )}
-
-                        <div className="label-meta mt-4 flex items-center gap-3 text-[10px] text-faint">
-                          <span className="flex items-center gap-1"><Clock size={11} />{it.time}</span>
-                          <span className="flex items-center gap-1"><AudioLines size={11} />{it.duration}</span>
-                          <span className="flex items-center gap-1"><Type size={11} />{it.wordCount} words</span>
-                          {(it.detectedLanguage || it.language) && (
-                            <span className="flex items-center gap-1">
-                              <Globe size={11} />{getLanguageLabel(it.detectedLanguage || it.language)}
-                            </span>
-                          )}
-                          <span>{it.injectionStatus === 'injected' ? 'Inserted' : 'Saved'}</span>
-                        </div>
-
-                        <div className="mt-4 flex flex-wrap items-center gap-2">
-                          <Button variant="soft" size="sm" onClick={() => copyHistoryEntry(it.text)}><Copy size={13} />Copy</Button>
-                          <Button variant="soft" size="sm" onClick={() => reinjectHistoryEntry(it.id)}><RotateCcw size={13} />Re-inject</Button>
-                          <Button variant="soft" size="sm" onClick={() => retryHistoryEntry(it.id)}><RefreshCw size={13} />Retry</Button>
-                          <Button variant="soft" size="sm" onClick={() => { setEditingId(it.id); setEditText(it.text) }}><Edit3 size={13} />Edit</Button>
-                          {it.traceId && (
-                            <Button variant="soft" size="sm" onClick={() => setExpandedId(expandedId === it.id ? null : it.id)}><AudioLines size={13} />Diagnostics</Button>
-                          )}
-                          <Button variant="soft" size="sm" onClick={() => copyBugReport(it.id)}><FileWarning size={13} />Report</Button>
-                          <button
-                            onClick={() => deleteHistoryEntry(it.id)}
-                            className="ml-auto rounded-full p-2 text-faint transition-colors hover:bg-red-50 hover:text-red-500"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </Card>
+                  <HistoryRow
+                    key={it.id}
+                    item={it}
+                    editing={editingId === it.id}
+                    editText={editingId === it.id ? editText : ''}
+                    expanded={expandedId === it.id}
+                    trace={expandedId === it.id && it.traceId ? resolvedTrace(traces[it.traceId]) : undefined}
+                    actions={actions}
+                  />
                 ))}
               </div>
             </motion.div>
           ))
         )}
+        {hasMore && <div ref={setSentinel} className="-mt-8 h-px" />}
       </div>
     </motion.div>
   )
 }
+
+interface HistoryRowProps {
+  item: HistoryItemView
+  editing: boolean
+  editText: string
+  expanded: boolean
+  trace: DictationTrace | null | undefined
+  actions: RowActions
+}
+
+// Only the props above reach a row. A row re-renders when its own item, edit state, expanded state or diagnostics change.
+const HistoryRow = memo(function HistoryRow({ item: it, editing, editText, expanded, trace, actions }: HistoryRowProps) {
+  return (
+    <Card hover className="p-5">
+      {editing ? (
+        <div className="space-y-3">
+          <Textarea value={editText} onChange={(e) => actions.changeEdit(e.target.value)} rows={3} />
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={actions.cancelEdit}>Cancel</Button>
+            <Button variant="accent" size="sm" onClick={() => actions.save(it.id, editText)}><Check size={14} />Save</Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p className={`text-sm leading-relaxed text-ink/85 ${expanded ? '' : 'line-clamp-2'}`}>{it.text}</p>
+          {it.text.length > 150 && (
+            <button
+              onClick={() => actions.toggleExpanded(it.id)}
+              className="mt-2 text-xs font-semibold text-accent transition-colors hover:text-accent-strong"
+            >
+              {expanded ? 'Show less' : 'Show more'}
+            </button>
+          )}
+          {expanded && it.traceId && (
+            <Diagnostics trace={trace} />
+          )}
+
+          <div className="label-meta mt-4 flex items-center gap-3 text-[10px] text-faint">
+            <span className="flex items-center gap-1"><Clock size={11} />{it.time}</span>
+            <span className="flex items-center gap-1"><AudioLines size={11} />{it.duration}</span>
+            <span className="flex items-center gap-1"><Type size={11} />{it.wordCount} words</span>
+            {(it.detectedLanguage || it.language) && (
+              <span className="flex items-center gap-1">
+                <Globe size={11} />{getLanguageLabel(it.detectedLanguage || it.language)}
+              </span>
+            )}
+            <span>{it.injectionStatus === 'injected' ? 'Inserted' : 'Saved'}</span>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button variant="soft" size="sm" onClick={() => actions.copy(it.text)}><Copy size={13} />Copy</Button>
+            <Button variant="soft" size="sm" onClick={() => actions.reinject(it.id)}><RotateCcw size={13} />Re-inject</Button>
+            <Button variant="soft" size="sm" onClick={() => actions.retry(it.id)}><RefreshCw size={13} />Retry</Button>
+            <Button variant="soft" size="sm" onClick={() => actions.startEdit(it)}><Edit3 size={13} />Edit</Button>
+            {it.traceId && (
+              <Button variant="soft" size="sm" onClick={() => actions.toggleExpanded(it.id)}><AudioLines size={13} />Diagnostics</Button>
+            )}
+            <Button variant="soft" size="sm" onClick={() => actions.report(it.id)}><FileWarning size={13} />Report</Button>
+            <button
+              onClick={() => actions.remove(it.id)}
+              className="ml-auto rounded-full p-2 text-faint transition-colors hover:bg-red-50 hover:text-red-500"
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        </>
+      )}
+    </Card>
+  )
+})
 
 function RecoverySection({
   total,
