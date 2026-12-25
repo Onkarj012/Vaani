@@ -11,7 +11,7 @@ import { CredentialsStore } from "./store/credentials";
 import { debug, warn } from "@main/log";
 import { judgeFormatterReply, stripReasoningBlocks } from "@shared/contentGuard";
 import { dropScratchedSentences } from "@shared/scratchThat";
-import { createCancellationScope, isAbortError, throwIfAborted } from "@main/cancellation";
+import { createCancellationScope, isAbortError, RequestTimeoutError, throwIfAborted } from "@main/cancellation";
 import { formatterDropWords, removeSpeechNoise } from "./text/cleanup";
 import { warmOpenRouterConnection } from "./providers/openrouter/client";
 import { warmGroqConnection } from "./providers/groq/groqStt";
@@ -32,6 +32,8 @@ const STRONGER_STT_MODELS: Record<string, string> = {
 const STRONGER_FIRST_LANGUAGES = new Set(["hi", "mr"]);
 // Hard cap on STT requests per dictation across the whole chain. Recovery keeps its own rules.
 const MAX_DICTATION_STT_REQUESTS = 2;
+// After a live timeout, a provider is tried last for this long. Only the order changes; it is still tried.
+const STT_STALL_COOLDOWN_MS = 120_000;
 const STT_FALLBACKS: Record<string, string[]> = {
   groq: ["openrouter"],
   openrouter: ["groq"],
@@ -153,6 +155,9 @@ function skippedFormat(text: string, reason: string): FormatTranscriptTraceResul
 }
 
 export class TranscriptionService {
+  // Provider id to the time its cooldown ends. In memory only, so a restart clears it.
+  private readonly stalledUntil = new Map<string, number>();
+
   constructor(
     private readonly settingsProvider: () => Settings,
     private readonly credentials?: CredentialsStore
@@ -179,8 +184,16 @@ export class TranscriptionService {
       const speechContextPrompt = buildSpeechContextPrompt(settings, options?.speechContext);
       // Hints go on every clip, short ones included. The Groq prompt still needs a passed speech gate.
       const vocabularyHints = buildVocabularyTerms(settings);
-      const { chain, skipReasons } = await this.buildSttChain(settings, primaryId, registry);
-      if (chain.length === 0) throw new Error(messageForEmptyChain(settings, primaryId, skipReasons.has(primaryId)));
+      const { chain: configuredChain, skipReasons } = await this.buildSttChain(settings, primaryId, registry);
+      if (configuredChain.length === 0) throw new Error(messageForEmptyChain(settings, primaryId, skipReasons.has(primaryId)));
+      // Live dictation with failover on tries a stalled provider last. Recovery and failover-off keep the configured order.
+      const stallsApply = !options?.recovery && settings.failoverEnabled;
+      const chain = stallsApply ? this.withStalledProvidersLast(configuredChain) : configuredChain;
+      const [firstConfigured] = configuredChain;
+      const [firstRun] = chain;
+      const stallReason = firstConfigured && firstRun && firstRun.id !== firstConfigured.id
+        ? `${providerName(firstConfigured.id)} timed out in the last two minutes, so ${providerName(firstRun.id)} runs first.`
+        : undefined;
 
       debug("transcription", `Chain: ${chain.map(c => c.id).join(" → ")}`);
       const language = options?.languageOverride ?? settings.language;
@@ -199,7 +212,7 @@ export class TranscriptionService {
         }
         // Why this provider runs: the primary was skipped, or the previous provider failed or was rejected.
         const providerFallbackReason = providerIndex === 0
-          ? (id === primaryId ? undefined : skipReasons.get(primaryId))
+          ? (id === primaryId ? undefined : (skipReasons.get(primaryId) ?? stallReason))
           : (providerAttempts[providerAttempts.length - 1]?.error ?? "The previous provider returned a suspicious transcript.");
         const providerDeadlineAt = providerIndex < chain.length - 1 ? reserveFallbackDeadline(options?.deadlineAt) : options?.deadlineAt;
         for (let attemptIndex = 0; attemptIndex < attempts.length; attemptIndex += 1) {
@@ -237,6 +250,7 @@ export class TranscriptionService {
               }
             });
             throwIfTranscriptionDeadlineExceeded(options?.deadlineAt, scope.signal);
+            if (stallsApply) this.stalledUntil.delete(id);
             const quality = {
               ...result.quality,
               provider: result.quality?.provider ?? id,
@@ -286,6 +300,10 @@ export class TranscriptionService {
             const failure = providerTimedOut ? { class: "timeout" as const, retryable: false, permanent: false } : classifyTranscriptionError(error);
             providerAttempts.push({ ...traceFields, provider: id, success: false, attempt: providerAttempts.length + 1, latencyMs: Date.now() - startedAt, error: lastError.message, outcome: "failed", errorClass: failure.class, startedAt: startedAtIso, completedAt: new Date().toISOString(), deadlineAt: options?.deadlineAt ? new Date(options.deadlineAt).toISOString() : null });
             warn("transcription", `Provider "${id}" failed: ${lastError.message}`);
+            const stalled = providerTimedOut || error instanceof RequestTimeoutError;
+            if (stalled && stallsApply && providerIndex < chain.length - 1 && id !== "local-whisper") {
+              this.stalledUntil.set(id, Date.now() + STT_STALL_COOLDOWN_MS);
+            }
             if (options?.recovery) {
               if (failure.permanent) throw new TranscriptionChainError(lastError.message, providerAttempts, failure.class);
               if (failure.retryable && attemptIndex === 0) {
@@ -312,6 +330,13 @@ export class TranscriptionService {
     } finally {
       scope.dispose();
     }
+  }
+
+  // Moves cooling providers to the end. Their relative order is kept, and none are removed.
+  private withStalledProvidersLast<T extends { id: string }>(chain: T[]): T[] {
+    const now = Date.now();
+    const isCooling = (entry: T) => (this.stalledUntil.get(entry.id) ?? 0) > now;
+    return [...chain.filter((entry) => !isCooling(entry)), ...chain.filter(isCooling)];
   }
 
   private async buildSttChain(
@@ -731,12 +756,16 @@ function maxNullable(values: Array<number | null | undefined>): number | null {
   return Math.max(...finite);
 }
 
+function providerName(id: string): string {
+  return KNOWN_PROVIDERS.find((provider) => provider.id === id)?.name ?? id;
+}
+
 // User-facing reason no transcription provider could run, naming the provider as Settings shows it.
 export function messageForEmptyChain(settings: Settings, primaryId: string, missingKey: boolean): string {
   if (settings.offlineMode === "always-offline") {
     return "Offline mode is enabled, but Local Whisper is not available. Go to Settings → Offline Mode to download or load a model.";
   }
-  const name = KNOWN_PROVIDERS.find((provider) => provider.id === primaryId)?.name ?? primaryId;
+  const name = providerName(primaryId);
   if (missingKey) return `${name} needs an API key. Add it in Settings → API & Providers.`;
   return `${name} is not available right now. Pick another provider in Settings → API & Providers.`;
 }

@@ -34,6 +34,14 @@ export function createCancellationScope(parentSignal?: AbortSignal, deadlineAt?:
   };
 }
 
+// A provider request that hit its own deadline. Typed so the chain can tell a stall from an error without matching text.
+export class RequestTimeoutError extends Error {
+  constructor(message = "Request timed out.") {
+    super(message);
+    this.name = "RequestTimeoutError";
+  }
+}
+
 // Runs a request under a deadline that also covers reading its body. A caller cancel keeps its own error; a deadline becomes "Request timed out.".
 export async function runWithDeadline<T>(parentSignal: AbortSignal | undefined, timeoutMs: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const scope = createCancellationScope(parentSignal, Date.now() + timeoutMs);
@@ -41,7 +49,7 @@ export async function runWithDeadline<T>(parentSignal: AbortSignal | undefined, 
     return await run(scope.signal);
   } catch (error) {
     if (parentSignal?.aborted) throw error;
-    if (scope.signal.aborted) throw new Error("Request timed out.");
+    if (scope.signal.aborted) throw new RequestTimeoutError();
     throw error;
   } finally {
     scope.dispose();
