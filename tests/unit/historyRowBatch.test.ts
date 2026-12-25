@@ -11,6 +11,11 @@ describe("history row batching", () => {
     expect(second.count).toBe(ROW_BATCH_SIZE * 4);
   });
 
+  it("stops doubling at 400 rows and then adds 400 per step", () => {
+    const at800 = { query: "", count: 800 };
+    expect(growRowBatch(at800, "").count).toBe(1200);
+  });
+
   it("starts again from the first batch when the query changes, even after returning to an old query", () => {
     const grown = { query: "", count: ROW_BATCH_SIZE * 3 };
     const typed = resetRowBatch(grown, "marker");
