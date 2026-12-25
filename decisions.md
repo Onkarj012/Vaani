@@ -12,11 +12,17 @@ Entry format:
 
 ---
 
+## 2026-12-25 — History doubles its rendered row count on each scroll step, starting at 100, with no cap and no memoization
+- rejected: adding 100 rows per step (a 2,000-row jump then took about 2.3 s, because each step re-rendered every mounted row); capping each step at 400 rows (the worst frame stayed about the same, and the jump got slower); memoizing rows or moving the batch state into the row list (the user asked for no row restructure); fixed-height virtualization (rows expand and edit in place, so heights vary)
+- why: doubling reaches 2,000 rows in 5 steps instead of 19 and cuts the jump to end from about 2.3 s to about 0.75 s at 1x. The worst frame during a wheel-speed scroll is still about 190 ms at 1x, so the hitch remains open. Rows being edited or expanded stay mounted.
+- source: T3 thread "mcp:launch:9dbcd442a6bf2a6cdbd924cf9129d9f8a62b6f9aeeaa47014bc334b3b1a9b293"
+- status: active
+
 ## 2026-12-25 — History renders rows in batches of 100 as the user scrolls, not a virtualized list
 - rejected: fixed-height virtualization (rows expand and edit in place, so heights vary); a new list library; rendering every match with memoized rows
 - why: a 2,000-row history made each search keystroke take about 150 ms, and the rows can grow when expanded. Batches cut the cost before the list reaches the user. Rows being edited or expanded stay mounted.
 - source: T3 thread "mcp:launch:9dbcd442a6bf2a6cdbd924cf9129d9f8a62b6f9aeeaa47014bc334b3b1a9b293"
-- status: active
+- status: superseded by 2026-12-25 — History doubles its rendered row count on each scroll step
 
 ## 2026-10-24 — Track cleanup regressions with an offline comparison of saved baseline and candidate reports
 - rejected: a new evaluation framework, scheduled paid runs, automatic baseline replacement, and folding production cleanup fixes into this PR

@@ -12,9 +12,10 @@ export function resetRowBatch(state: RowBatchState, query: string): RowBatchStat
   return state.query === query ? state : { query, count: ROW_BATCH_SIZE };
 }
 
+// Each step doubles the count. Every step re-renders all rows already mounted, so fixed steps cost more in total.
 export function growRowBatch(state: RowBatchState, query: string): RowBatchState {
   const current = resetRowBatch(state, query);
-  return { query, count: current.count + ROW_BATCH_SIZE };
+  return { query, count: current.count * 2 };
 }
 
 export function hasMoreRows(total: number, count: number): boolean {

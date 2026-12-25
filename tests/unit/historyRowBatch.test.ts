@@ -4,9 +4,11 @@ import { growRowBatch, hasMoreRows, isBeyondFirstBatch, resetRowBatch, ROW_BATCH
 const items = Array.from({ length: 250 }, (_, index) => ({ id: `row-${index}`, text: `Row ${index} Match` }));
 
 describe("history row batching", () => {
-  it("grows the rendered batch by one batch when the end of the list is reached", () => {
-    const grown = growRowBatch({ query: "", count: ROW_BATCH_SIZE }, "");
-    expect(grown.count).toBe(ROW_BATCH_SIZE * 2);
+  it("doubles the rendered count each time the end of the list is reached", () => {
+    const first = growRowBatch({ query: "", count: ROW_BATCH_SIZE }, "");
+    expect(first.count).toBe(ROW_BATCH_SIZE * 2);
+    const second = growRowBatch(first, "");
+    expect(second.count).toBe(ROW_BATCH_SIZE * 4);
   });
 
   it("starts again from the first batch when the query changes, even after returning to an old query", () => {
