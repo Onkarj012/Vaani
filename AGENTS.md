@@ -32,6 +32,7 @@ Read before editing:
 - Change a user can see or feel → run the `verify-vaani` skill and put its proof in the PR.
 - Logic change in `src/main/` or `src/shared/` → add or adjust a test in `tests/unit/`, then `bun run test`.
 - Type-heavy refactor → `bun run typecheck`.
+- Speed change → `bun scripts/compare-speed.ts <checkout of main>` times release to text against `main`. PRs get the same report as a comment.
 
 ## PR labels
 Add these when you open a PR, and keep the first two current. Use no others.
