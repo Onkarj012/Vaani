@@ -34,6 +34,7 @@
     "tests",
     "scripts/ab-transcription.ts",
     "scripts/ab-cleanup.ts",
-    "scripts/ab-compare.ts"
+    "scripts/ab-compare.ts",
+    ".claude/skills/verify-vaani/scripts/verify.ts"
   ]
 }
