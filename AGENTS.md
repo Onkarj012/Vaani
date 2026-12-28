@@ -31,6 +31,7 @@ Read before editing:
 ## Testing
 - Change a user can see or feel → run the `verify-vaani` skill and put its proof in the PR.
 - Logic change in `src/main/` or `src/shared/` → add or adjust a test in `tests/unit/`, then `bun run test`.
+- Cleanup changed text it should have left alone → add the sentence to `tests/fixtures/keep-unchanged.json` with the fix.
 - Type-heavy refactor → `bun run typecheck`.
 - Speed change → `bun scripts/compare-speed.ts <checkout of main>` times release to text against `main`. PRs get the same report as a comment.
 

@@ -1,0 +1,10 @@
+[
+  { "text": "Send it to Mr. and Mrs. Rao.", "today": "Send it to Mr. And Mrs. Rao." },
+  { "text": "Meet at 5 p.m. on Friday.", "today": "Meet at 5 p.m. On Friday." },
+  { "text": "He lives in the U.S. and works there.", "today": "He lives in the U.S. And works there." },
+  { "text": "Use e.g. apples or i.e. fruit.", "today": "Use e.g. Apples or i.e. Fruit." },
+  { "text": "Bring pens, paper, etc. and come early.", "today": "Bring pens, paper, etc. And come early." },
+  { "text": "The file is .env.local here.", "today": "The file is.env.local here." },
+  { "text": "Uh-huh, that works.", "today": "-huh, that works." },
+  { "text": "मैं कल आऊँगा।", "today": "मैं कल आऊँगा।." }
+]
