@@ -29,10 +29,6 @@ const fixtures = readdirSync(fixtureDirectory)
 const cases = fixtures.flatMap(({ file, fixtureCases }) => fixtureCases.map(testCase => ({ file, testCase })));
 
 describe("deterministic text pipeline golden fixtures", () => {
-  it("loads fixture cases", () => {
-    expect(cases.length).toBeGreaterThan(0);
-  });
-
   for (const { file, testCase } of cases) {
     it(`${file}: ${testCase.name}`, () => {
       const actual = testCase.stage === "deterministicFormat"

@@ -12,6 +12,12 @@ Entry format:
 
 ---
 
+## 2026-12-25 — CI runs checks on Linux and packages on macOS, in parallel
+- rejected: one sequential macOS job; two macOS jobs; caching Bun packages
+- why: tests were about 20 s of a 150 s run, so removing tests could not fix wall time. The native addon was compiled twice, and checks waited for nothing the build needed. A second macOS job would add queueing, and unassigned macOS runners already caused failed runs. The native addon test runs in the macOS job because Linux cannot build the addon.
+- source: T3 thread "Test suite pruning"
+- status: active
+
 ## 2026-10-24 — Track cleanup regressions with an offline comparison of saved baseline and candidate reports
 - rejected: a new evaluation framework, scheduled paid runs, automatic baseline replacement, and folding production cleanup fixes into this PR
 - why: the user wants regressions measured during ongoing quality work without turning every change into a long testing campaign. Reuse #43's JSON, compare each clip, and keep model calls separate. Require a declared experiment for recorded configuration/model differences; label legacy configuration gaps instead of claiming verified comparability. Metric changes do not establish meaning preservation.
