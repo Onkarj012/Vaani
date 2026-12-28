@@ -14,7 +14,8 @@ paths:
 - Accessibility permission required for global hotkeys and robust text injection.
 
 ## Stores
-- Settings and history are JSON stores in `~/.claude_vaani/` via `src/main/store/*`.
+- Settings and history are JSON stores in `~/.vaani/` via `src/main/store/*`.
+- Build every data path with `dataPath()` from `src/main/dataPaths.ts`, so an isolated test copy never touches real data.
 
 ## Text Processing
 - Cleanup rules: `src/main/text/cleanup.ts`
