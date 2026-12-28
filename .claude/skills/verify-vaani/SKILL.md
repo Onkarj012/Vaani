@@ -18,7 +18,7 @@ Each run starts Vaani Test with empty data and quits it at the end. Proof stays 
 
 ## Rules
 
-- `dictation` brings TextEdit to the front and holds a hotkey for about 6 seconds. Tell the user before you run it, because typing during the run breaks it.
+- Every command opens Vaani Test on the user's screen, and `dictation` also brings TextEdit to the front for about 20 seconds. Before each run, say what will open and for how long, then wait for the user's OK. Run it once, when the change is ready, not after every edit.
 - It uses the user's saved API keys, so each run costs one real speech request and one cleanup request.
 - Only one run at a time. Never drive or stop `Vaani` or `Vaani Dev`; they are the user's.
 - If `doctor` reports a missing permission, ask the user to grant it. Do not work around it.
