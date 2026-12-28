@@ -12,6 +12,12 @@ Entry format:
 
 ---
 
+## 2026-12-28 — PRs use five labels: `needs-decision`, `needs-mac-check`, `parked`, `ui`, `performance`
+- rejected: labels for every change type, size and priority; no labels
+- why: titles already say fix or feat, but not what a PR waits for. Onkar asked to add `ui` and `performance`, which mark PRs that need screenshots or numbers. A short list is easier for agents to keep right.
+- source: T3 thread that audited CI and planned the agent workflow
+- status: active
+
 ## 2026-12-28 — CI restarts a Mac build only when GitHub never gave it a machine, up to 3 times
 - rejected: retrying every failed build; dropping the Mac build from PRs; merging without it each time
 - why: 15 of the 21 Mac jobs from 24 to 28 December never started, so good PRs looked broken. A real build failure must stay red. This has to work before `main` can require the build.
