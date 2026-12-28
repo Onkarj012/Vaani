@@ -5,6 +5,7 @@
 #
 #   scripts/test-app.sh build    package, sign and install ~/Applications/Vaani Test.app
 #   scripts/test-app.sh start    open it with fresh data and wait until it has loaded
+#                                (extra arguments go to the app)
 #   scripts/test-app.sh stop     quit it and keep its data for inspection
 set -euo pipefail
 
@@ -40,7 +41,8 @@ start() {
   "onboardingCompleted": true,
   "dictionaryOnboarded": true,
   "snippetsOnboarded": true,
-  "primaryHotkey": "Ctrl+Option+Shift+D",
+  "primaryHotkey": "Ctrl+Option+Shift+F9",
+  "dictationMode": "push-to-talk",
   "pasteLatestHotkey": "Ctrl+Option+Shift+V",
   "providerApiKeys": [
     { "providerId": "groq", "key": "", "hasKey": true },
@@ -48,7 +50,7 @@ start() {
   ]
 }
 JSON
-  open -g "$APP"
+  open -g "$APP" --args "$@"
   for _ in $(seq 1 60); do
     if grep -qs "bootstrap:complete" "$LOG" && grep -qs "renderer:ready$" "$LOG"; then
       echo "Vaani Test is open. PID $(app_pid), data $DATA"
@@ -73,6 +75,6 @@ stop() {
 }
 
 case "${1:-}" in
-  build | start | stop) "$1" ;;
+  build | start | stop) "$@" ;;
   *) fail "Usage: scripts/test-app.sh build|start|stop" ;;
 esac

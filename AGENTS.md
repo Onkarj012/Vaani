@@ -6,7 +6,7 @@ macOS voice dictation app. Electron Forge + Vite + React + TypeScript, native ma
 Scripts live in `package.json`; run them with `bun run <script>`.
 - Tests: `bun run test` (Vitest). Plain `bun test` starts Bun's own runner and reports ~49 bogus failures.
 - `dev`, `build`, `make`, `publish` all build `vaani_native.node` first. Keep that native build step in every script; the app fails to load without it.
-- Run the real app with `scripts/test-app.sh build`, `start` and `stop`. It opens "Vaani Test", which has its own data, hotkey (`Ctrl+Option+Shift+D`) and read-only access to the saved API keys. `dev` uses the real data in `~/.vaani`.
+- Run the real app with `scripts/test-app.sh build`, `start` and `stop`. It opens "Vaani Test", which has its own data, hotkey (`Ctrl+Option+Shift+F9`) and read-only access to the saved API keys. `dev` uses the real data in `~/.vaani`.
 
 ## Worktrees
 - Work that ends in a PR goes in its own git worktree off `main`. One-line fixes can go straight in the root checkout.
@@ -29,6 +29,7 @@ Read before editing:
 - Dock or window-activation bugs → diff the current branch against `main` before touching window lifecycle code. Create windows on demand; add startup prewarm or hidden windows only when required and verified to leave Dock visibility unchanged.
 
 ## Testing
+- Change a user can see or feel → run the `verify-vaani` skill and put its proof in the PR.
 - Logic change in `src/main/` or `src/shared/` → add or adjust a test in `tests/unit/`, then `bun run test`.
 - Type-heavy refactor → `bun run typecheck`.
 
