@@ -33,6 +33,14 @@ Read before editing:
 - Logic change in `src/main/` or `src/shared/` → add or adjust a test in `tests/unit/`, then `bun run test`.
 - Type-heavy refactor → `bun run typecheck`.
 
+## PR labels
+Add these when you open a PR, and keep the first two current. Use no others.
+- `needs-decision`: stuck until Onkar chooses something. Put the question in the PR. Remove it once answered.
+- `needs-mac-check`: changes dictation, typing or the overlay, and `verify-vaani` has not passed on the latest commit. Remove it when it passes.
+- `parked`: on hold. Only Onkar adds or removes it. Leave these PRs alone.
+- `ui`: changes what the user sees. Put before and after screenshots in the PR.
+- `performance`: meant to change speed or memory. Put before and after numbers in the PR.
+
 ## Guardrails
 - Ask before adding a dependency.
 - Keep API keys out of source, docs, and commits.
