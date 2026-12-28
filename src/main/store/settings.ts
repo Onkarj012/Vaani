@@ -1,6 +1,5 @@
-import { app } from "electron";
-import { join } from "node:path";
-import { APP_DATA_DIR, DEFAULT_SETTINGS, STT_DEFAULT_VERSION, isHiddenProvider } from "@shared/defaults";
+import { dataPath } from "@main/dataPaths";
+import { DEFAULT_SETTINGS, STT_DEFAULT_VERSION, isHiddenProvider } from "@shared/defaults";
 import { modelEntries, modelForProvider } from "@shared/modelList";
 import type { Settings } from "@shared/types";
 import { error } from "@main/log";
@@ -40,7 +39,7 @@ export class SettingsStore {
   private failedAudioRetentionOptedIn = false;
   private readError: JsonFileReadError | null = null;
 
-  constructor(filePath = join(app.getPath("home"), APP_DATA_DIR, "settings.json")) {
+  constructor(filePath = dataPath("settings.json")) {
     this.filePath = filePath;
   }
 

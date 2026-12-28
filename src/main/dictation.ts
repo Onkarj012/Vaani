@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { writeFile, mkdir, readFile, unlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { homedir } from "node:os";
 import type { DictionarySuggestion } from "@shared/dictionarySuggestions";
 import type { BrowserWindow } from "electron";
 import type {
@@ -39,6 +38,7 @@ import { TextInjector } from "./injection";
 import { cancelPendingClipboardRestore, readUserClipboardText, settlePendingCaretMove } from "./injection/clipboard";
 import { nativeBridge } from "./nativeBridge";
 import { debug } from "@main/log";
+import { defaultRecordingsPath } from "@main/dataPaths";
 import { OverlayController } from "./overlay";
 import { HistoryStore } from "./store/history";
 import { DictationTraceStore } from "./store/dictationTrace";
@@ -1242,7 +1242,7 @@ export class DictationService {
   private async saveRecordingToDisk(clip: { pcmData: number[]; sampleRate: number; durationSeconds: number; rmsFrames: number[] }, settings: SessionSettingsSnapshot): Promise<string | null> {
     try {
       if (!settings.saveRecordings || !this.settings.get().saveRecordings) return null;
-      const dir = settings.recordingsPath || join(homedir(), "Documents", "Vaani Recordings");
+      const dir = settings.recordingsPath || defaultRecordingsPath();
       if (!existsSync(dir)) await mkdir(dir, { recursive: true, mode: 0o700 });
 
       const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
