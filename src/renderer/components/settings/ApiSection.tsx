@@ -109,14 +109,16 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
             ? "Not set"
             : failed
               ? "Key failed"
-              : "Connected";
-          const statusTone = !hasKey ? "surface" : failed ? "peach" : "mint";
+              : validation
+                ? "Connected"
+                : "Key saved";
+          const statusTone = !hasKey || !validation ? "surface" : failed ? "peach" : "mint";
           const note = failed
             ? validation?.message
             : validation?.testedAt
               ? `Tested ${relativeTime(validation.testedAt)}`
               : hasKey
-                ? "Key saved"
+                ? "Not tested yet."
                 : "Add a key to use this provider.";
           return (
             <div

@@ -411,6 +411,14 @@ describe("IPC security boundaries", () => {
     }]);
     expect(JSON.stringify(saved)).not.toContain("openai-secret");
 
+    // Testing a replacement and then saving it keeps the result of that test.
+    await invokeHandlers.get(IpcChannel.TestApiKey)?.({ sender: mainSender }, "openai", "openai-replacement");
+    expect(state.providerApiKeys[0]?.lastValidation).toBeNull();
+    await invokeHandlers.get(IpcChannel.SetProviderApiKey)?.({ sender: mainSender }, "openai", "openai-replacement");
+    expect(state.providerApiKeys[0]?.lastValidation).toMatchObject({ valid: true });
+    await invokeHandlers.get(IpcChannel.SetProviderApiKey)?.({ sender: mainSender }, "openai", "openai-secret");
+    expect(state.providerApiKeys[0]?.lastValidation).toBeNull();
+
     await invokeHandlers.get(IpcChannel.TestApiKey)?.({ sender: mainSender }, "openai", "openai-secret");
     expect(state.providerApiKeys[0]?.lastValidation).toMatchObject({
       valid: true,

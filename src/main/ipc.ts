@@ -799,12 +799,17 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
   });
 
   // Phase 1: Provider API key testing
+  // The last key tested but not saved, so saving it can keep its result. Cleared on the next save.
+  let testedKey: { providerId: string; apiKey: string; validation: ProviderKeyValidation } | null = null;
+
   ipcMain.handle(IpcChannel.SetProviderApiKey, async (event, providerId: unknown, apiKey: unknown) => {
     requireAllowedSender(event, [mainWindow]);
     if (!isBoundedString(providerId, MAX_ID_LENGTH, false) || !isBoundedString(apiKey, MAX_SECRET_LENGTH, false)) return getSanitizedSettings();
     if (!credentials || keyChangeBlocked()) return getSanitizedSettings();
     await credentials.set(providerId, apiKey);
-    syncProviderApiKeyMetadata(providerId, true, null);
+    const tested = testedKey?.providerId === providerId && testedKey.apiKey === apiKey ? testedKey.validation : null;
+    testedKey = null;
+    syncProviderApiKeyMetadata(providerId, true, tested);
     return getSanitizedSettings();
   });
 
@@ -825,11 +830,15 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
     const registry = getProviderRegistry();
     const result = await validateSubmittedApiKey(providerId, apiKey, (id) => registry.getTranscription(id) || registry.getFormatting(id));
     // The result describes the submitted key, so it is only recorded when that is the saved one.
-    if (credentials && await credentials.get(providerId) !== apiKey) return result;
+    const validation = { ...result, testedAt: new Date().toISOString() };
+    if (credentials && await credentials.get(providerId) !== apiKey) {
+      testedKey = result.valid ? { providerId, apiKey, validation } : null;
+      return result;
+    }
     const hasKey = credentials !== undefined
       || (settings.get().providerApiKeys?.some((pk) => pk.providerId === providerId && pk.hasKey === true) ?? false);
     // A blocked settings file only loses the "last tested" note; the result still reaches the user.
-    if (!settings.saveBlockedReason()) syncProviderApiKeyMetadata(providerId, hasKey, { ...result, testedAt: new Date().toISOString() });
+    if (!settings.saveBlockedReason()) syncProviderApiKeyMetadata(providerId, hasKey, validation);
     return result;
   });
 

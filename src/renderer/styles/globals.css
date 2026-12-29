@@ -15,6 +15,8 @@
   --color-muted: #62626c;
   --color-faint: #6d6d77;
   --color-line: #ececef;
+  /* Outline of controls that are off. At least 3:1 on every surface. */
+  --color-control: #85858f;
   --color-accent: #7575c8;
   --color-accent-strong: #5b5bb5;
   /* Accent as small text: the fill colour is below 4.5:1 on our backgrounds. */
@@ -43,6 +45,7 @@ html.dark {
   --color-faint: #8a8a94;
   --color-accent-ink: #9a9ae0;
   --color-line: #2a2a30;
+  --color-control: #777782;
   --color-lav: #c9c9f6;
   --color-sky: #c4def6;
   --color-mint: #cfe8b4;

@@ -366,22 +366,22 @@ function ProviderApiSlide({
       <div className="w-full space-y-3 text-left">
         <div>
           <label className="mb-1 block text-xs font-medium text-muted">Spoken language</label>
-          <Select value={settings.language} onChange={onLanguageChange} options={ONBOARDING_LANGUAGES} />
+          <Select aria-label="Spoken language" value={settings.language} onChange={onLanguageChange} options={ONBOARDING_LANGUAGES} />
           <p className="mt-1.5 text-xs text-faint">Use Auto-detect for mixed languages, or choose Hindi/Hinglish for better names and phrasing.</p>
         </div>
 
         <div>
           <label className="mb-1 block text-xs font-medium text-muted">Transcription provider</label>
-          <Select value={settings.transcriptionProvider} onChange={onProviderChange} options={sttProviders.map((p) => ({ value: p.id, label: p.name }))} />
+          <Select aria-label="Transcription provider" value={settings.transcriptionProvider} onChange={onProviderChange} options={sttProviders.map((p) => ({ value: p.id, label: p.name }))} />
         </div>
 
         {activeProvider?.requiresApiKey !== false && (
           <div>
             <label className="mb-1 block text-xs font-medium text-muted">{activeProvider?.name ?? "Provider"} API key</label>
             <div className="relative">
-              <Input type={showApiKey ? "text" : "password"} value={apiKey} onChange={(e) => onKeyChange(e.target.value)} onBlur={onKeyBlur} autoComplete="off" spellCheck={false}
+              <Input aria-label={`${activeProvider?.name ?? "Transcription"} API key`} type={showApiKey ? "text" : "password"} value={apiKey} onChange={(e) => onKeyChange(e.target.value)} onBlur={onKeyBlur} autoComplete="off" spellCheck={false}
                 placeholder={activeProvider?.id === "groq" ? "gsk_..." : "sk-or-..."} className="pr-11 font-mono" />
-              <button type="button" onClick={onToggleShow} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-ink">
+              <button type="button" aria-label={`${showApiKey ? "Hide" : "Show"} transcription API key`} onClick={onToggleShow} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-ink">
                 {showApiKey ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
@@ -391,17 +391,17 @@ function ProviderApiSlide({
         <div className="h-px bg-line" />
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted">Formatting provider</label>
-          <Select value={settings.formattingProvider} onChange={onLlmProviderChange} options={llmProviders.map((p) => ({ value: p.id, label: p.name }))} />
+          <label className="mb-1 block text-xs font-medium text-muted">Cleanup provider</label>
+          <Select aria-label="Cleanup provider" value={settings.formattingProvider} onChange={onLlmProviderChange} options={llmProviders.map((p) => ({ value: p.id, label: p.name }))} />
         </div>
 
         {showLlmKeyInput && (
           <div>
             <label className="mb-1 block text-xs font-medium text-muted">{activeLlm?.name ?? "Provider"} API key</label>
             <div className="relative">
-              <Input type={showLlmApiKey ? "text" : "password"} value={llmApiKey} onChange={(e) => onLlmKeyChange(e.target.value)} onBlur={onLlmKeyBlur} autoComplete="off" spellCheck={false}
+              <Input aria-label={`${activeLlm?.name ?? "Cleanup"} API key`} type={showLlmApiKey ? "text" : "password"} value={llmApiKey} onChange={(e) => onLlmKeyChange(e.target.value)} onBlur={onLlmKeyBlur} autoComplete="off" spellCheck={false}
                 placeholder={activeLlm?.id === "anthropic" ? "sk-ant-..." : activeLlm?.id === "openrouter" ? "sk-or-..." : "sk-..."} className="pr-11 font-mono" />
-              <button type="button" onClick={onToggleLlmShow} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-ink">
+              <button type="button" aria-label={`${showLlmApiKey ? "Hide" : "Show"} cleanup API key`} onClick={onToggleLlmShow} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-ink">
                 {showLlmApiKey ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
