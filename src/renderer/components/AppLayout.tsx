@@ -110,7 +110,7 @@ function Navigation({ onSettings }: { onSettings: () => void }) {
 
 // Renders the app sidebar and live dictation card.
 function Sidebar({ onSettings }: { onSettings: () => void }) {
-  const { dictation, bars, settings } = useVaaniUi();
+  const { dictation, settings } = useVaaniUi();
   const [version, setVersion] = useState("");
   const [providerNames, setProviderNames] = useState<Record<string, string>>(
     {},
@@ -214,7 +214,6 @@ function Sidebar({ onSettings }: { onSettings: () => void }) {
           <div className="relative z-[1] mt-3 @max-[860px]/win:hidden">
             <MiniCapsule
               state={status === "recording" ? "rec" : "proc"}
-              bars={status === "recording" ? bars : undefined}
             />
           </div>
         )}

@@ -2267,7 +2267,7 @@ describe("DictationService", () => {
     expect(overlay.setSuccess).toHaveBeenCalled();
 
     overlay.setStatusMessage.mockClear();
-    await submitClip(service, { pcmData: [], sampleRate: 16_000, durationSeconds: 0, rmsFrames: [] });
+    await submitClip(service, { pcmData: new Float32Array(), sampleRate: 16_000, durationSeconds: 0, rmsFrames: [] });
     expect(overlay.setStatusMessage).toHaveBeenCalledWith("No speech detected. Try speaking louder or closer to the microphone.", { reason: "no_speech" });
   });
 
