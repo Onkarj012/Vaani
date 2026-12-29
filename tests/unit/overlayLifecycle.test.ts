@@ -110,6 +110,31 @@ describe("OverlayController lifecycle characterization", () => {
     expect(win.webContents.send).toHaveBeenLastCalledWith("capsule:set-waveform", "orb");
   });
 
+  it("moves the capsule to the display with the cursor for each new dictation, not mid-dictation", async () => {
+    const { OverlayController } = await import("@main/overlay");
+    const { screen } = await import("electron");
+    const display = vi.spyOn(screen, "getDisplayNearestPoint");
+    const controller = new OverlayController();
+    controller.setRecording("s1");
+    await Promise.resolve();
+    await Promise.resolve();
+    const win = windows[0];
+    if (!win) throw new Error("Expected overlay window.");
+    win.webContents.ipc.handlers.get("capsule:ready")?.();
+    await Promise.resolve();
+    controller.hide();
+    vi.advanceTimersByTime(300);
+    win.setBounds.mockClear();
+
+    display.mockReturnValue({ workArea: { x: 1920, y: 0, width: 1000, height: 800 } } as Electron.Display);
+    controller.setPressed();
+    expect(win.setBounds).toHaveBeenCalledOnce();
+    expect(win.setBounds.mock.calls[0]?.[0].x).toBeGreaterThanOrEqual(1920);
+    controller.setRecording("s2");
+    expect(win.setBounds).toHaveBeenCalledOnce();
+    display.mockRestore();
+  });
+
   it("clears a pending delayed hide when destroyed", async () => {
     const { OverlayController } = await import("@main/overlay");
     const controller = new OverlayController();

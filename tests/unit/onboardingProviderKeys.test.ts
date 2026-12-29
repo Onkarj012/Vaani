@@ -20,6 +20,8 @@ describe("onboarding cleanup key", () => {
     ["openrouter", "openrouter", false],
     ["anthropic", "groq", true],
     ["groq-llm", "groq", false],
+    ["groq-llm", "openrouter", true],
+    ["openai-llm", "groq", true],
     [undefined, "groq", false],
   ] as const)("cleanup %s with transcription %s needs a key: %s", (llm, stt, expected) => {
     expect(onboardingNeedsLlmKey(llm, stt, true)).toBe(expected);

@@ -6,7 +6,7 @@ import { IpcChannel } from "@shared/ipc";
 import { assertValidWhisperModelName } from "@shared/whisperModels";
 import { defaultModelFor } from "@shared/modelList";
 import { isCanonicalHotkey } from "@shared/hotkeys";
-import { MAX_AUDIO_DURATION_SECONDS } from "@shared/defaults";
+import { MAX_AUDIO_DURATION_SECONDS, MAX_CORRECTION_LENGTH } from "@shared/defaults";
 import { WAVEFORM_STYLES } from "@shared/waveform";
 import type { DictionarySuggestion } from "@shared/dictionarySuggestions";
 import type {
@@ -83,7 +83,6 @@ function getPermissionStatus(): PermissionStatus {
   };
 }
 
-const MAX_CUSTOM_CORRECTION_TEXT_LENGTH = 40;
 const MAX_ID_LENGTH = 256;
 const MAX_SHORT_TEXT_LENGTH = 512;
 const MAX_TEXT_LENGTH = 100_000;
@@ -137,8 +136,8 @@ function isBoundedStringArray(value: unknown, maxEntries = MAX_LIST_LENGTH, maxT
 
 function isCustomCorrection(value: unknown): value is CustomCorrection {
   if (!isRecord(value) || !hasOnlyKeys(value, ["spoken", "written", "source", "enabled", "caseSensitive", "wholeWord", "fuzzy", "hitCount", "lastUsedAt"])) return false;
-  return isBoundedString(value.spoken, MAX_CUSTOM_CORRECTION_TEXT_LENGTH, false)
-    && isBoundedString(value.written, MAX_CUSTOM_CORRECTION_TEXT_LENGTH)
+  return isBoundedString(value.spoken, MAX_CORRECTION_LENGTH, false)
+    && isBoundedString(value.written, MAX_CORRECTION_LENGTH)
     && (value.source === undefined || isOneOf(value.source, ["auto-suggested", "manual"]))
     && (value.enabled === undefined || typeof value.enabled === "boolean")
     && (value.caseSensitive === undefined || typeof value.caseSensitive === "boolean")
@@ -150,8 +149,8 @@ function isCustomCorrection(value: unknown): value is CustomCorrection {
 
 function isDictionarySuggestion(value: unknown): value is DictionarySuggestion {
   if (!isRecord(value) || !hasOnlyKeys(value, ["spoken", "written"])) return false;
-  return isBoundedString(value.spoken, MAX_CUSTOM_CORRECTION_TEXT_LENGTH, false)
-    && isBoundedString(value.written, MAX_CUSTOM_CORRECTION_TEXT_LENGTH, false);
+  return isBoundedString(value.spoken, MAX_CORRECTION_LENGTH, false)
+    && isBoundedString(value.written, MAX_CORRECTION_LENGTH, false);
 }
 
 function isDictionarySuggestions(value: unknown): value is DictionarySuggestion[] {
@@ -344,8 +343,8 @@ function isRecorderSuspensionAck(value: unknown): value is RecorderSuspensionAck
 function sanitizeCustomCorrections(entries: Array<Partial<CustomCorrection>>): CustomCorrection[] {
   return entries.flatMap((entry) => {
     if (!isRecord(entry)
-      || !isBoundedString(entry.spoken, MAX_CUSTOM_CORRECTION_TEXT_LENGTH, false)
-      || !isBoundedString(entry.written, MAX_CUSTOM_CORRECTION_TEXT_LENGTH)) return [];
+      || !isBoundedString(entry.spoken, MAX_CORRECTION_LENGTH, false)
+      || !isBoundedString(entry.written, MAX_CORRECTION_LENGTH)) return [];
     const spoken = entry.spoken.trim();
     const written = entry.written.trim();
     const correction: CustomCorrection = {
@@ -402,7 +401,7 @@ export interface RegisterIpcHandlersOptions {
   hotkeys: Pick<HotkeyManager, "isPrimaryHotkeyActive" | "isHandsFree" | "reregister" | "setCaptureActive" | "stopFromMenu">;
   recorder?: { getWindow: () => IpcWindow | null; markReady: () => void; acknowledgeLifecycleSuspension?: (ack: RecorderSuspensionAck) => boolean };
   overlay?: { getWindow: () => IpcWindow | null };
-  credentials?: Pick<CredentialsStore, "has" | "set" | "delete">;
+  credentials?: Pick<CredentialsStore, "get" | "has" | "set" | "delete">;
   recovery?: Pick<RecoveryJournalStore, "getUnresolved" | "getById"> & Partial<Pick<RecoveryJournalStore, "getAll">>;
   recoveryAudio?: Pick<EncryptedRecoveryAudioStore, "deleteAudio" | "discard" | "cleanupExpired" | "getStorageUsage"> & Partial<Pick<EncryptedRecoveryAudioStore, "playDecryptedAudio">>;
   recoveryReady?: () => boolean;
@@ -634,7 +633,7 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
 
   ipcMain.handle(IpcChannel.UpdateSettings, async (event, patch: unknown) => {
     requireAllowedSender(event, [mainWindow]);
-    if (!isSettingsPatch(patch)) return getSanitizedSettings();
+    if (!isSettingsPatch(patch)) throw new Error("Vaani could not save that change. A value was not valid.");
     const blocked = settings.saveBlockedReason();
     if (blocked) throw new Error(blocked);
     let settingsPatch: Partial<Settings> = { ...patch };
@@ -676,10 +675,6 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
     const updated = settings.update(settingsPatch);
     // Apply privacy restrictions immediately, even while persistence is pending.
     onSettingsUpdated?.(updated, settingsPatch);
-    // A consent change must survive restart before the renderer acknowledges it.
-    if ("saveRecordings" in settingsPatch || "retainFailedAudio" in settingsPatch) {
-      await settings.flush();
-    }
     if ("primaryHotkey" in settingsPatch || "pasteLatestHotkey" in settingsPatch) {
       hotkeys.reregister();
     }
@@ -690,6 +685,8 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
     if ("formattingProvider" in settingsPatch) {
       getProviderRegistry().setActiveFormatting(updated.formattingProvider);
     }
+    // A change must survive restart before the renderer acknowledges it.
+    await settings.flush();
     const sanitized = sanitizeSettingsForRenderer(updated);
     if (credentials) {
       sanitized.providerApiKeys = await buildRendererApiKeys(updated.providerApiKeys ?? [], credentials);
@@ -827,9 +824,10 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
     }
     const registry = getProviderRegistry();
     const result = await validateSubmittedApiKey(providerId, apiKey, (id) => registry.getTranscription(id) || registry.getFormatting(id));
-    const hasKey = credentials
-      ? await credentials.has(providerId)
-      : settings.get().providerApiKeys?.some((pk) => pk.providerId === providerId && pk.hasKey === true) ?? false;
+    // The result describes the submitted key, so it is only recorded when that is the saved one.
+    if (credentials && await credentials.get(providerId) !== apiKey) return result;
+    const hasKey = credentials !== undefined
+      || (settings.get().providerApiKeys?.some((pk) => pk.providerId === providerId && pk.hasKey === true) ?? false);
     // A blocked settings file only loses the "last tested" note; the result still reaches the user.
     if (!settings.saveBlockedReason()) syncProviderApiKeyMetadata(providerId, hasKey, { ...result, testedAt: new Date().toISOString() });
     return result;

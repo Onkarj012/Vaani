@@ -622,6 +622,7 @@ export interface VaaniAPI {
   copyText: (text: string) => Promise<boolean>;
   getSettings: () => Promise<Settings>;
   updateSettings: (patch: Partial<Settings>) => Promise<Settings>;
+  onSettingsChanged: (cb: () => void) => () => void;
   setHotkeyCapture: (active: boolean) => Promise<void>;
   showDictionaryPrompt: (suggestions: DictionarySuggestion[]) => Promise<void>;
   purgeAutoSuggestedCorrections: () => Promise<Settings>;

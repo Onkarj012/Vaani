@@ -8,6 +8,7 @@ import type { MacOSPermissionState, PermissionStatus, UpdateNotificationPayload 
 import { DictationService } from "./dictation";
 import { HotkeyManager } from "./hotkeys";
 import { registerIpcHandlers } from "./ipc";
+import { registerSavedLaunchAtLogin, setLaunchAtLogin } from "./loginItem";
 import { OverlayController } from "./overlay";
 import { RecorderWindowController } from "./recorderWindow";
 import { CaptureBackendController, NativeCaptureService } from "./audio/nativeCapture";
@@ -399,6 +400,10 @@ async function bootstrap(): Promise<void> {
   const recoveryAudio = new EncryptedRecoveryAudioStore(recovery, undefined, dataPath("recovery-audio"));
   recoveryJournal = recovery;
   await settings.init();
+  registerSavedLaunchAtLogin(app, settings.get().launchAtLogin);
+  settings.setChangeListener(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcChannel.SettingsChanged);
+  });
   if (isRecoveryEnabled()) {
     setRecoveryRuntimeState("initializing");
     let recoveryUsable = true;
@@ -614,6 +619,7 @@ async function bootstrap(): Promise<void> {
       }
       if ("capsuleDesign" in patch && patch.capsuleDesign) overlayController?.setCapsuleDesign(patch.capsuleDesign);
       if ("showInDock" in patch) syncAppPresentation();
+      if (patch.launchAtLogin !== undefined) setLaunchAtLogin(app, patch.launchAtLogin);
       if ("micDeviceId" in patch || "preWarmMic" in patch || "captureBackend" in patch || "captureProcessing" in patch) {
         recorderController?.updateConfig({
           micDeviceId: settings.get().micDeviceId,

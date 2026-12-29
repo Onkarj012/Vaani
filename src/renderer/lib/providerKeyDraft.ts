@@ -17,12 +17,10 @@ export function providerKeySaved(providerApiKeys: readonly ProviderApiKey[] | un
   return (providerApiKeys ?? []).some((pk) => pk.providerId === providerId && pk.hasKey === true);
 }
 
-// Providers whose cleanup key onboarding never asks for. OpenRouter is asked for unless transcription already uses its key.
-const ONBOARDING_SKIPPED_LLM_KEYS = new Set(["openai-llm", "groq-llm"]);
-
-/** True when onboarding must collect a separate key for the cleanup provider. */
+/** True when onboarding must collect a separate key for the cleanup provider. Groq and OpenRouter share one key across both jobs. */
 export function onboardingNeedsLlmKey(formattingProvider: string | undefined, transcriptionProvider: string, requiresApiKey: boolean): boolean {
   if (!requiresApiKey || !formattingProvider) return false;
   if (formattingProvider === "openrouter") return transcriptionProvider !== "openrouter";
-  return !ONBOARDING_SKIPPED_LLM_KEYS.has(formattingProvider);
+  if (formattingProvider === "groq-llm") return transcriptionProvider !== "groq";
+  return true;
 }

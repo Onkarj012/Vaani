@@ -29,6 +29,18 @@ describe("SettingsStore", () => {
     expect(store.get()).toMatchObject({ saveRecordings: false, retainFailedAudio: false });
   });
 
+  it("tells the listener about every change, so an open window never saves over it", async () => {
+    tempDir = await mkdtemp(join(tmpdir(), "vaani-listener-test-"));
+    const { SettingsStore } = await import("@main/store/settings");
+    const store = new SettingsStore(join(tempDir, "settings.json"));
+    await store.init();
+    const changed = vi.fn();
+    store.setChangeListener(changed);
+    store.update({ language: "en" });
+    expect(changed).toHaveBeenCalledOnce();
+    await store.flush();
+  });
+
   it("requires fresh consent for legacy failed-audio defaults while preserving explicit WAV recording", async () => {
     tempDir = await mkdtemp(join(tmpdir(), "vaani-consent-test-"));
     const filePath = join(tempDir, "settings.json");

@@ -126,6 +126,8 @@ export class OverlayController {
         void this.presentWindow(frontmostBefore);
         return;
       }
+      // Each dictation starts on the display with the cursor and stays there until it ends.
+      if (!this.window.isVisible() || this.pendingMode === "pressed") this.applyBounds();
       this.window.showInactive();
       if (this.pendingMode) {
         this.tryUpdateMode(this.pendingMode);

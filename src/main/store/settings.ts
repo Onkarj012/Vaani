@@ -38,6 +38,7 @@ export class SettingsStore {
   private preWarmMicOptedIn = false;
   private failedAudioRetentionOptedIn = false;
   private readError: JsonFileReadError | null = null;
+  private onChange: (() => void) | null = null;
 
   constructor(filePath = dataPath("settings.json")) {
     this.filePath = filePath;
@@ -190,7 +191,13 @@ export class SettingsStore {
     void this.pendingWrite.catch((err) => {
       error("settings", `Failed to persist settings to ${this.filePath}: ${err instanceof Error ? err.message : String(err)}`);
     });
+    this.onChange?.();
     return next;
+  }
+
+  /** Called after every update, including ones the open window did not make. */
+  setChangeListener(listener: () => void): void {
+    this.onChange = listener;
   }
 
   // Why saving is blocked, or null when settings can be saved.

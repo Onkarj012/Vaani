@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Settings } from "@shared/types";
 import { DEFAULT_SETTINGS } from "@shared/defaults";
 
@@ -7,10 +7,13 @@ export function useSettings() {
   const [loading, setLoading] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const latestReload = useRef(0);
+
   const reload = useCallback(async () => {
+    const id = ++latestReload.current;
     try {
       const s = await window.vaani.getSettings();
-      setSettings(s);
+      if (id === latestReload.current) setSettings(s);
     } catch {
       /* use defaults */
     } finally {
@@ -18,7 +21,12 @@ export function useSettings() {
     }
   }, []);
 
-  useEffect(() => { void reload(); }, [reload]);
+  // Main also changes settings, for example when an overlay suggestion is accepted.
+  // Saving over a stale copy here would delete those changes.
+  useEffect(() => {
+    void reload();
+    return window.vaani.onSettingsChanged(() => void reload());
+  }, [reload]);
 
   const updateSettings = useCallback(async (patch: Partial<Settings>) => {
     try {
