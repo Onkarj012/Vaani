@@ -12,7 +12,7 @@ const buttonVariants = cva(
         primary: "border-transparent bg-ink text-bg hover:bg-ink/90",
         accent: "border-transparent bg-accent text-white hover:bg-accent-strong",
         ghost: "border-transparent bg-transparent text-muted hover:bg-surface hover:text-ink",
-        danger: "border-transparent bg-transparent text-red-600 hover:bg-red-500/10",
+        danger: "border-transparent bg-transparent text-red-600 hover:bg-red-500/10 dark:text-red-400",
         outline: "",
         soft: "border-transparent bg-surface",
         destructive: "border-transparent bg-red-600 text-white hover:bg-red-700",

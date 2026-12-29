@@ -27,7 +27,7 @@ export function Segmented({
           className={cn(
             "rounded-full px-[13px] py-1.5 text-[12.5px] font-semibold transition-colors",
             value === option.value
-              ? "bg-card text-ink shadow-[0_1px_3px_#0002]"
+              ? "bg-card text-ink shadow-[0_1px_3px_#0002] dark:bg-line"
               : "text-muted hover:text-ink"
           )}
           aria-pressed={value === option.value}

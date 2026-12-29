@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, ChevronDown, Plus, Trash2 } from "lucide-react";
+import { MAX_CORRECTION_LENGTH } from "@shared/defaults";
 import type { CustomCorrection } from "@shared/types";
 import { useVaaniUi } from "@renderer/context/vaani-ui";
 import PageHeader from "@renderer/components/ui/PageHeader";
@@ -89,6 +90,12 @@ export default function Dictionary() {
     const written = draft.written.trim().replace(/\s+/g, " ") || (openKey === NEW_RULE ? spoken : "");
     if (!spoken) {
       setError("Add what you say.");
+      return;
+    }
+    if (Math.max(spoken.length, written.length) > MAX_CORRECTION_LENGTH) {
+      setError(
+        `Rules can be up to ${MAX_CORRECTION_LENGTH} characters. Use a snippet for longer text.`,
+      );
       return;
     }
     if (
@@ -282,7 +289,7 @@ function RuleRow({
           </span>
           <span className="flex min-w-0 items-center gap-2 font-mono text-xs text-muted">
             <i
-              className="h-[5px] max-w-[64px] rounded-full bg-accent"
+              className="h-[5px] max-w-[64px] rounded-full bg-accent @max-[720px]/main:hidden"
               style={{ width: `${Math.min(64, Math.max(4, hits * 2))}px` }}
             />
             {rule ? hits : "New"}
@@ -325,6 +332,11 @@ function RuleRow({
               Rule
             </span>
             <div className="grid grid-cols-[minmax(0,1fr)_20px_minmax(0,1fr)] items-center gap-2 @max-[560px]/main:grid-cols-1">
+              <span className="text-xs font-semibold text-ink">Spoken</span>
+              <span />
+              <span className="text-xs font-semibold text-ink @max-[560px]/main:hidden">
+                Written
+              </span>
               <Input
                 aria-label="When I say"
                 value={draft.spoken}
@@ -351,33 +363,10 @@ function RuleRow({
                   : "Type what you say and how Vaani should write it."}
             </p>
             {error && (
-              <p role="alert" className="mt-2 text-xs text-red-600">
+              <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
                 {error}
               </p>
             )}
-          </div>
-          <div className="rounded-2xl bg-card p-4">
-            <span className="label-meta mb-3 block text-[10px] text-faint">
-              Matching
-            </span>
-            <MatchRow
-              title="Whole word"
-              note="Leaves “pay” in “payment” alone"
-              checked={draft.wholeWord !== false}
-              onChange={(checked) => onDraftChange({ wholeWord: checked })}
-            />
-            <MatchRow
-              title="Case-sensitive"
-              note="Only match this exact casing"
-              checked={draft.caseSensitive === true}
-              onChange={(checked) => onDraftChange({ caseSensitive: checked })}
-            />
-            <MatchRow
-              title="Fuzzy match"
-              note="Catches close mishearings"
-              checked={draft.fuzzy === true}
-              onChange={(checked) => onDraftChange({ fuzzy: checked })}
-            />
             <div className="mt-3 border-t border-line pt-3">
               <span className="label-meta block text-[10px] text-faint">
                 Source
@@ -406,6 +395,29 @@ function RuleRow({
                 </p>
               )}
             </div>
+          </div>
+          <div className="rounded-2xl bg-card p-4">
+            <span className="label-meta mb-3 block text-[10px] text-faint">
+              Matching
+            </span>
+            <MatchRow
+              title="Whole word"
+              note="Leaves “pay” in “payment” alone"
+              checked={draft.wholeWord !== false}
+              onChange={(checked) => onDraftChange({ wholeWord: checked })}
+            />
+            <MatchRow
+              title="Case-sensitive"
+              note="Only match this exact casing"
+              checked={draft.caseSensitive === true}
+              onChange={(checked) => onDraftChange({ caseSensitive: checked })}
+            />
+            <MatchRow
+              title="Fuzzy match"
+              note="Catches close mishearings"
+              checked={draft.fuzzy === true}
+              onChange={(checked) => onDraftChange({ fuzzy: checked })}
+            />
           </div>
           <div className="col-span-full flex items-center gap-2 @max-[860px]/main:col-span-1">
             <Button size="sm" onClick={onSave}>

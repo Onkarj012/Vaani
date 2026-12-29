@@ -42,7 +42,7 @@ function Sparkline({ values }: { values: number[] }) {
       viewBox="0 0 84 34"
       aria-label="Words per day over the last 14 days"
       role="img"
-      className="absolute right-4 top-11 h-[34px] w-[84px] text-[#1d1d1d]/80"
+      className="absolute right-4 top-11 h-[34px] w-[84px] text-[#1d1d1d]/80 @max-[820px]/main:bottom-3 @max-[820px]/main:left-3.5 @max-[820px]/main:top-auto @max-[820px]/main:h-[18px]"
     >
       <polyline
         points={points}
@@ -205,7 +205,7 @@ export default function Dashboard() {
         subtitle={`${settings.dictationMode === "toggle" ? "Press" : "Hold"} ${hotkey} anywhere to dictate. Vaani types where your cursor is.`}
       />
 
-      <div className="mb-[14px] grid grid-cols-2 gap-[14px] @min-[821px]/main:grid-cols-4">
+      <div className="mb-[14px] grid grid-cols-4 gap-[14px] @max-[820px]/main:gap-2">
         <StatCard
           tone="butter"
           label="Words today"
@@ -306,14 +306,14 @@ function StatCard({
     <Card
       tone={tone}
       bordered={false}
-      className="relative flex min-h-[134px] flex-col overflow-hidden p-5 text-[#1d1d1d]"
+      className="relative flex min-h-[134px] flex-col overflow-hidden p-5 text-[#1d1d1d] @max-[820px]/main:min-h-[112px] @max-[820px]/main:p-3.5"
     >
-      <span className="label-meta text-[10px] text-[#1d1d1d]/70">{label}</span>
+      <span className="label-meta text-[10px] text-[#1d1d1d]/70 @max-[820px]/main:text-[11px] @max-[820px]/main:leading-tight @max-[820px]/main:tracking-normal">{label}</span>
       {spark && <Sparkline values={spark} />}
-      <div className="mt-auto font-display text-[46px] font-extrabold leading-none tracking-[-.04em]">
+      <div className="mt-auto font-display text-[46px] font-extrabold leading-none tracking-[-.04em] @max-[820px]/main:text-[32px]">
         {value}
         {unit && (
-          <small className="ml-1 text-[18px] tracking-tight">{unit}</small>
+          <small className="ml-1 text-[18px] tracking-tight @max-[820px]/main:text-[13px]">{unit}</small>
         )}
       </div>
       <div className="mt-1.5 min-h-[18px] truncate text-xs text-[#1d1d1d]/65">
@@ -374,7 +374,7 @@ function HowToCard({
         </p>
         <div className="mt-4 flex items-center gap-3">
           <MiniCapsule state="rec" />
-          <span className="text-[11px] text-muted">
+          <span className="text-[11px] text-[#1d1d1d]/75">
             This capsule sits at the bottom of your screen
           </span>
         </div>

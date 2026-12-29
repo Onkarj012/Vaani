@@ -45,7 +45,6 @@ export function useSettingsPanelState(onClose: () => void) {
     microphone: "unknown",
     accessibility: "unknown",
   });
-  const [whisperModels, setWhisperModels] = useState<string[]>([]);
   const [expandedProfile, setExpandedProfile] = useState<string | null>(null);
   const [addingProfile, setAddingProfile] = useState(false);
   const [profileName, setProfileName] = useState("");
@@ -57,6 +56,8 @@ export function useSettingsPanelState(onClose: () => void) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
   const [testingProvider, setTestingProvider] = useState<string | null>(null);
+  const [keyTestError, setKeyTestError] =
+    useState<SettingsPanelContext["keyTestError"]>(null);
   const [permissionsBusy, setPermissionsBusy] = useState<
     keyof PermissionStatus | null
   >(null);
@@ -122,7 +123,7 @@ export function useSettingsPanelState(onClose: () => void) {
       general: `${ui.settings.launchAtLogin} ${ui.settings.showInDock} account sync startup Dock updates version check now`,
       permissions:
         "microphone accessibility granted not granted macOS System Settings",
-      api: `${ui.settings.transcriptionProvider} ${ui.settings.transcriptionModel} ${ui.settings.formattingProvider} ${ui.settings.formattingModel} ${ui.settings.localWhisperModel} ${providerNames} ${keyNames} ${modelNames} ${whisperModels.join(" ")} transcription cleanup dictionary snippets failover processing mode cloud local whisper model API key`,
+      api: `${ui.settings.transcriptionProvider} ${ui.settings.transcriptionModel} ${ui.settings.formattingProvider} ${ui.settings.formattingModel} ${providerNames} ${keyNames} ${modelNames} transcription cleanup dictionary snippets failover cloud model API key`,
       language: `${ui.settings.language} ${ui.settings.fillerWords.join(" ")} ${ui.settings.extraFillerWords.join(" ")} ${profileText} ${providerNames} ${languages.map((language) => language.label).join(" ")} default language app profiles smart punctuation cleanup context filler words instructions style preset`,
       dictation:
         "recording mode toggle push to talk smart toggle audio capture microphone save recordings folder suggest dictionary words low latency clip length silence threshold audio",
@@ -137,7 +138,7 @@ export function useSettingsPanelState(onClose: () => void) {
         .toLowerCase()
         .includes(q),
     );
-  }, [query, ui.settings, profiles, whisperModels]);
+  }, [query, ui.settings, profiles]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -153,10 +154,6 @@ export function useSettingsPanelState(onClose: () => void) {
       .listAudioInputDevices()
       .then(setDevices)
       .catch(() => setDevices([]));
-    void window.vaani
-      .whisperListModels()
-      .then(setWhisperModels)
-      .catch(() => setWhisperModels([]));
     void window.vaani
       .getPermissionStatus()
       .then(setPermissions)
@@ -277,17 +274,21 @@ export function useSettingsPanelState(onClose: () => void) {
     await window.vaani.setProviderApiKey(providerId, key);
     await ui.updateSettings({});
   }
-  // Tests an API key and refreshes its saved validation state.
+  // Tests a replacement key and saves it only if the provider accepts it.
   async function testKey(
     providerId: string,
     key = keyDrafts[providerId] ?? "",
   ) {
     if (!key.trim()) return;
     setTestingProvider(providerId);
+    setKeyTestError(null);
     try {
+      const result = await window.vaani.testApiKey(providerId, key);
+      if (!result.valid) {
+        setKeyTestError({ providerId, message: result.message });
+        return;
+      }
       await saveKey(providerId, key);
-      await window.vaani.testApiKey(providerId, key);
-      await ui.updateSettings({});
       setEditingKey(null);
       setKeyDrafts({ ...keyDrafts, [providerId]: "" });
     } finally {
@@ -345,7 +346,6 @@ export function useSettingsPanelState(onClose: () => void) {
     devices,
     permissions,
     setPermissions,
-    whisperModels,
     expandedProfile,
     setExpandedProfile,
     addingProfile,
@@ -363,6 +363,8 @@ export function useSettingsPanelState(onClose: () => void) {
     keyDrafts,
     setKeyDrafts,
     testingProvider,
+    keyTestError,
+    clearKeyTestError: () => setKeyTestError(null),
     permissionsBusy,
     hotkeyEditing,
     setHotkeyEditing,

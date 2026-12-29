@@ -116,6 +116,7 @@ const known: Record<string, (...args: never[]) => unknown> = {
   getUpdateStatus: () => null,
   getAppVersion: () => "2.0.0",
   listAudioInputDevices: () => [],
+  testApiKey: () => ({ valid: false, message: "The provider rejected this key." }),
   whisperListModels: () => [],
   whisperIsModelLoaded: () => false,
 };
@@ -123,6 +124,17 @@ const known: Record<string, (...args: never[]) => unknown> = {
 // Any method not listed resolves to undefined; any on* subscription is a no-op.
 window.vaani = new Proxy({} as Window["vaani"], {
   get: (_t, key: string) => {
+    if (key === "onSettingsChanged") {
+      // Preview-only: window.dispatchEvent(new CustomEvent("mock-settings", { detail: patch }))
+      return (cb: () => void) => {
+        const listener = (event: Event) => {
+          settings = { ...settings, ...(event as CustomEvent<Partial<Settings>>).detail };
+          cb();
+        };
+        addEventListener("mock-settings", listener);
+        return () => removeEventListener("mock-settings", listener);
+      };
+    }
     if (key.startsWith("on")) return noop;
     if (key.startsWith("report")) return () => undefined;
     return (...args: never[]) => Promise.resolve(known[key]?.(...args));

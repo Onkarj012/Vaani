@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Copy,
   Pencil,
-  Search,
   Trash2,
 } from "lucide-react";
 import type { DictationEntry, DictationTrace } from "@shared/types";
@@ -25,6 +24,7 @@ import {
   type ProofToken,
 } from "@renderer/lib/proofMarks";
 import { historyTimeLabel, proofSummaryText } from "@renderer/lib/listRows";
+import SearchField from "@renderer/components/ui/SearchField";
 import { cn } from "@renderer/lib/utils";
 
 type HistoryFilter = "all" | "inserted" | "saved";
@@ -195,9 +195,14 @@ export default function History() {
         subtitle="Everything you dictated, with what Vaani changed."
       />
       <div className="mb-4 flex shrink-0 flex-wrap items-center gap-3">
-        <label className="flex h-10 w-[340px] max-w-full items-center gap-[9px] rounded-full bg-surface px-[15px] text-muted focus-within:ring-2 focus-within:ring-accent/50">
-          <SearchFieldInput value={query} onChange={setQuery} />
-        </label>
+        <div data-history-search className="w-[340px] max-w-full">
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder="Search what you said…"
+            hint="⌘K"
+          />
+        </div>
         <FilterChips
           value={filter}
           onChange={(value) => setFilter(value as HistoryFilter)}
@@ -287,7 +292,7 @@ export default function History() {
                     id={`history-${entry.id}`}
                     role="region"
                     aria-label={`${app} dictation, ${time}`}
-                    className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-5 px-4 pb-5 pl-[58px] @max-[860px]/main:grid-cols-1 @max-[720px]/main:pl-4"
+                    className="grid gap-2 px-4 pb-5 pl-[58px] @max-[720px]/main:pl-4"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center justify-between gap-3">
@@ -384,14 +389,6 @@ export default function History() {
                         <span className="flex-1" />
                         <Button
                           size="sm"
-                          variant="ghost"
-                          onClick={() => void exportReport(entry)}
-                        >
-                          <Bug />
-                          Export bug report
-                        </Button>
-                        <Button
-                          size="sm"
                           variant="danger"
                           aria-label="Delete dictation"
                           onClick={deleteEntry}
@@ -401,15 +398,24 @@ export default function History() {
                         </Button>
                       </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="label-meta text-[10px] text-faint">
+                    <details className="min-w-0">
+                      <summary className="w-fit cursor-pointer rounded-full py-1 text-xs font-semibold text-muted hover:text-ink">
                         Diagnostics
-                      </p>
+                      </summary>
                       <Diagnostics
                         entry={entry}
                         trace={trace === "loading" ? undefined : trace}
                       />
-                    </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="mt-2"
+                        onClick={() => void exportReport(entry)}
+                      >
+                        <Bug />
+                        Copy bug report
+                      </Button>
+                    </details>
                   </div>
                 )}
               </article>
@@ -418,32 +424,6 @@ export default function History() {
         )}
       </section>
     </div>
-  );
-}
-
-// Renders the history search input that the toolbar shortcut focuses.
-function SearchFieldInput({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <>
-      <Search size={16} aria-hidden="true" />
-      <input
-        data-history-search
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder="Search what you said…"
-        aria-label="Search what you said"
-        className="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-muted"
-      />
-      <kbd className="pointer-events-none rounded-[7px] border border-line bg-card px-1.5 py-1 text-[11px] font-semibold text-ink">
-        ⌘K
-      </kbd>
-    </>
   );
 }
 
@@ -475,7 +455,7 @@ function ProofText({ tokens }: { tokens: ProofToken[] }) {
             <Fragment key={index}>
               <span
                 className={cn(
-                  "rounded-md px-1 py-0.5 text-[#1d1d1d]",
+                  "inline-block rounded-md px-1 leading-[1.45] text-[#1d1d1d]",
                   token.dictionary ? "bg-sky" : "bg-butter",
                 )}
               >
@@ -512,19 +492,39 @@ function ProofLegend({
 }: {
   summary: ReturnType<typeof summarizeProof>;
 }) {
-  const labels = [
-    summary.fillers > 0 &&
-      `${summary.fillers} filler${summary.fillers === 1 ? "" : "s"} removed`,
-    summary.scratched > 0 && "Scratched with ‘scratch that’",
-    summary.dictionaryFixes > 0 &&
-      `${summary.dictionaryFixes} dictionary fix${summary.dictionaryFixes === 1 ? "" : "es"}`,
-    summary.rewrites > 0 &&
-      `${summary.rewrites} text fix${summary.rewrites === 1 ? "" : "es"}`,
-  ].filter((label): label is string => Boolean(label));
+  const count = (n: number, one: string, many: string) =>
+    `${n} ${n === 1 ? one : many}`;
+  const items = [
+    {
+      show: summary.fillers > 0,
+      dot: "bg-[#c2412d] dark:bg-[#f0907c]",
+      label: `${count(summary.fillers, "filler", "fillers")} removed`,
+    },
+    {
+      show: summary.scratched > 0,
+      dot: "bg-[#c2412d] dark:bg-[#f0907c]",
+      label: "Scratched with ‘scratch that’",
+    },
+    {
+      show: summary.dictionaryFixes > 0,
+      dot: "bg-[#8fc3f0]",
+      label: count(summary.dictionaryFixes, "dictionary fix", "dictionary fixes"),
+    },
+    {
+      show: summary.rewrites > 0,
+      dot: "bg-[#e5c453]",
+      label: count(summary.rewrites, "text fix", "text fixes"),
+    },
+  ].filter((item) => item.show);
   return (
     <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 border-t border-dashed border-line pt-3 text-xs text-muted">
-      {labels.length ? (
-        labels.map((label) => <span key={label}>{label}</span>)
+      {items.length ? (
+        items.map((item) => (
+          <span key={item.label} className="inline-flex items-center gap-1.5">
+            <i aria-hidden="true" className={cn("size-2 rounded-full", item.dot)} />
+            {item.label}
+          </span>
+        ))
       ) : (
         <span>Vaani only added punctuation and capitals</span>
       )}

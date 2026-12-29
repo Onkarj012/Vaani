@@ -1,4 +1,5 @@
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
+import { Button } from "@renderer/components/ui/button";
 import { FieldLabelContext, useFieldLabel } from "@renderer/components/ui/field-label";
 import type {
   Settings,
@@ -28,7 +29,6 @@ export interface SettingsPanelContext {
   devices: AudioInputDevice[];
   permissions: PermissionStatus;
   setPermissions: (status: PermissionStatus) => void;
-  whisperModels: string[];
   expandedProfile: string | null;
   setExpandedProfile: (id: string | null) => void;
   addingProfile: boolean;
@@ -46,6 +46,8 @@ export interface SettingsPanelContext {
   keyDrafts: Record<string, string>;
   setKeyDrafts: (drafts: Record<string, string>) => void;
   testingProvider: string | null;
+  keyTestError: { providerId: string; message: string } | null;
+  clearKeyTestError: () => void;
   permissionsBusy: keyof PermissionStatus | null;
   hotkeyEditing: "primary" | "paste" | null;
   setHotkeyEditing: (value: "primary" | "paste" | null) => void;
@@ -176,14 +178,18 @@ export function DataAction({
   title,
   description,
   actionLabel,
+  confirmLabel,
   onClick,
 }: {
   icon: ReactNode;
   title: string;
   description: string;
   actionLabel: string;
+  /** Set for actions that lose data: the first click asks, and this button does it. */
+  confirmLabel?: string;
   onClick: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   return (
     <div className="flex items-center gap-3 rounded-[16px] bg-surface p-3">
       <span className="grid size-8 place-items-center rounded-full bg-card">
@@ -193,13 +199,31 @@ export function DataAction({
         <b className="block text-[13px]">{title}</b>
         <small className="text-[11px] text-muted">{description}</small>
       </span>
-      <button
-        type="button"
-        onClick={onClick}
-        className="rounded-full px-3 py-1.5 text-[12px] font-semibold hover:bg-card"
-      >
-        {actionLabel}
-      </button>
+      {confirming ? (
+        <>
+          <Button size="sm" variant="ghost" autoFocus onClick={() => setConfirming(false)}>
+            Keep
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => {
+              setConfirming(false);
+              onClick();
+            }}
+          >
+            {confirmLabel}
+          </Button>
+        </>
+      ) : (
+        <Button
+          size="sm"
+          variant={confirmLabel ? "danger" : "ghost"}
+          onClick={confirmLabel ? () => setConfirming(true) : onClick}
+        >
+          {actionLabel}
+        </Button>
+      )}
     </div>
   );
 }

@@ -1,5 +1,3 @@
-import type { Settings } from "@shared/types";
-import { Segmented } from "@renderer/components/ui/Segmented";
 import {
   Group,
   OptionCards,
@@ -7,7 +5,7 @@ import {
   type SectionComponentProps,
 } from "./SettingsRows";
 
-// Renders the text insertion and paste options.
+// Renders the text insertion options.
 export default function InsertionSection({
   context: c,
 }: SectionComponentProps) {
@@ -34,21 +32,6 @@ export default function InsertionSection({
             },
           ]}
           onChange={(value) => void c.updateSettings({ injectionMode: value })}
-        />
-      </Row>
-      <Row
-        title="Paste mode"
-        description="Animated types word by word. Instant pastes in one go."
-      >
-        <Segmented
-          value={c.settings.pasteMode}
-          options={[
-            { value: "animated", label: "Animated" },
-            { value: "instant", label: "Instant" },
-          ]}
-          onChange={(value) =>
-            void c.updateSettings({ pasteMode: value as Settings["pasteMode"] })
-          }
         />
       </Row>
     </Group>

@@ -32,7 +32,7 @@ export const settingsSections: {
   {
     id: "api",
     label: "API and providers",
-    description: "Keys, local models and which model does what.",
+    description: "Your keys, and which model does what.",
     icon: Plug,
   },
   {
@@ -62,7 +62,7 @@ export const settingsSections: {
   {
     id: "appearance",
     label: "Appearance",
-    description: "Theme, accent colour and Home cards.",
+    description: "Theme, accent colour, capsule waveform and Home cards.",
     icon: Palette,
   },
   {

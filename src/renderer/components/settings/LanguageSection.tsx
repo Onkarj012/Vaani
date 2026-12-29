@@ -45,7 +45,7 @@ export default function LanguageSection({ context: c }: SectionComponentProps) {
       <Group title="Cleanup">
         <Row
           title="Smart punctuation"
-          description="Adds periods, commas and capitals."
+          description="Uses curly quotes, dashes and ellipses."
         >
           <Toggle
             checked={c.settings.smartPunctuation}
@@ -56,7 +56,7 @@ export default function LanguageSection({ context: c }: SectionComponentProps) {
         </Row>
         <Row
           title="Cleanup"
-          description="Removes filler words and applies corrections."
+          description="Removes filler words and fixes punctuation, capitals and numbers."
         >
           <Toggle
             checked={c.settings.cleanupEnabled}

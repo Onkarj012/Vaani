@@ -298,7 +298,7 @@ function SnippetRow({
         }
         className={cn(
           "grid w-full grid-cols-[150px_minmax(0,1fr)_auto_16px] items-center gap-3.5 rounded-[18px] px-4 py-3.5 text-left hover:bg-surface @max-[720px]/main:grid-cols-[100px_minmax(0,1fr)_auto_16px]",
-          isOpen && "hover:bg-blush",
+          isOpen && "hover:bg-transparent",
         )}
       >
         <span className="truncate font-display text-[23px] font-extrabold tracking-[-.03em] text-ink">
@@ -393,12 +393,7 @@ function SnippetRow({
           </div>
           <div className="rounded-2xl bg-card p-4">
             <div className="flex items-center gap-3">
-              <Toggle
-                checked={draft.matchBareTrigger}
-                onChange={(matchBareTrigger) => onChange({ matchBareTrigger })}
-                aria-label="Allow trigger without slash"
-              />
-              <span className="text-[13px] font-semibold text-ink">
+              <span className="min-w-0 flex-1 text-[13px] font-semibold text-ink">
                 Allow trigger without slash
                 <small className="mt-0.5 block text-[11.5px] font-normal leading-relaxed text-muted">
                   {draft.trigger
@@ -407,8 +402,16 @@ function SnippetRow({
                   Pick a word you never say in normal speech.
                 </small>
               </span>
+              <Toggle
+                checked={draft.matchBareTrigger}
+                onChange={(matchBareTrigger) => onChange({ matchBareTrigger })}
+                aria-label="Allow trigger without slash"
+              />
             </div>
             <div className="mt-4 flex items-center gap-3">
+              <span className="min-w-0 flex-1 text-[13px] font-semibold text-ink">
+                Available in all apps
+              </span>
               <Toggle
                 checked={draft.allApps}
                 onChange={(allApps) =>
@@ -419,9 +422,6 @@ function SnippetRow({
                 }
                 aria-label="Available in all apps"
               />
-              <span className="text-[13px] font-semibold text-ink">
-                Available in all apps
-              </span>
             </div>
             {!draft.allApps && (
               <div className="mt-3 flex flex-wrap gap-2">
@@ -464,7 +464,7 @@ function SnippetRow({
                 </button>
               </p>
             )}
-            <div className="mt-4 rounded-2xl bg-[#121214] px-4 py-3 text-[12.5px] leading-relaxed text-[#f3f3f5]">
+            <div className="mt-4 rounded-2xl border border-line bg-[#121214] px-4 py-3 text-[12.5px] leading-relaxed text-[#f3f3f5]">
               <span className="text-white/50">
                 {draft.trigger
                   ? `Say “slash ${draft.trigger}” →`

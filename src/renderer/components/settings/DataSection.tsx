@@ -46,8 +46,9 @@ export default function DataSection({ context: c }: SectionComponentProps) {
           <DataAction
             icon={<Trash2 size={15} />}
             title="Clear history"
-            description="Deletes every dictation."
+            description="Deletes every dictation. You can't undo this."
             actionLabel="Clear"
+            confirmLabel="Delete all"
             onClick={() => void c.clearHistory()}
           />
           <DataAction
@@ -55,6 +56,7 @@ export default function DataSection({ context: c }: SectionComponentProps) {
             title="Reset all settings"
             description="Restores default settings. Saved API keys and history stay."
             actionLabel="Reset"
+            confirmLabel="Reset settings"
             onClick={() => void c.resetSettings()}
           />
         </div>

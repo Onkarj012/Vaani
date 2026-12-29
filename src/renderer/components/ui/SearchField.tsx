@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { forwardRef } from "react";
 import type { KeyboardEventHandler } from "react";
 import { cn } from "@renderer/lib/utils";
@@ -37,7 +37,17 @@ const SearchField = forwardRef<
         aria-label={placeholder.replace("…", "")}
         onKeyDown={onKeyDown}
       />
-      {hint && (
+      {value && onChange && (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={() => onChange("")}
+          className="grid size-6 shrink-0 place-items-center rounded-full hover:bg-line hover:text-ink"
+        >
+          <X size={14} />
+        </button>
+      )}
+      {hint && !value && (
         <kbd className="pointer-events-none inline-grid h-6 min-w-6 place-items-center rounded-[7px] border border-line bg-card px-1.5 font-body text-[11px] font-semibold text-ink shadow-[0_2px_0_var(--color-line)]">
           {hint}
         </kbd>

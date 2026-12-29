@@ -194,6 +194,7 @@ export default function OnboardingModal({ settings, onComplete, updateSettings }
       <motion.div
         initial={{ opacity: 0, scale: 0.93, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: "spring", stiffness: 300, damping: 28 }}
+        role="dialog" aria-modal="true" aria-label="Set up Vaani"
         className="relative flex h-[min(90vh,780px)] w-full max-w-[760px] flex-col overflow-hidden rounded-[20px] bg-bg shadow-card"
       >
         <button onClick={() => { void onComplete(); }} className="absolute right-5 top-5 z-10 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-surface hover:text-ink">
@@ -660,7 +661,7 @@ function ReadySlide() {
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 text-accent-ink"><History size={18} /></div>
         <div className="text-left">
           <div className="text-sm font-medium text-ink">Reopen this guide</div>
-          <div className="text-xs text-muted">Settings → Reset onboarding</div>
+          <div className="text-xs text-muted">Settings → Appearance → How to dictate card</div>
         </div>
       </div>
     </div>

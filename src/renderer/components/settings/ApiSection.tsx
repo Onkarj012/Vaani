@@ -1,10 +1,9 @@
 import { useMemo } from "react";
-import { ArrowRight, Cpu, Trash2 } from "lucide-react";
+import { ArrowRight, Trash2 } from "lucide-react";
 import { KNOWN_PROVIDERS } from "@shared/defaults";
 import { Button, IconButton } from "@renderer/components/ui/button";
 import { Input } from "@renderer/components/ui/input";
 import { ModelPicker } from "@renderer/components/ModelPicker";
-import { Select } from "@renderer/components/ui/Select";
 import { Tag } from "@renderer/components/ui/tag";
 import { Toggle } from "@renderer/components/ui/toggle";
 import { Group, Row, type SectionComponentProps } from "./SettingsRows";
@@ -20,7 +19,13 @@ function relativeTime(testedAt: string): string {
   return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-// Renders model choices, provider keys, failover and local models.
+// Says whether a provider sends data off this Mac.
+function localityLabel(providerId: string): string {
+  const provider = KNOWN_PROVIDERS.find((item) => item.id === providerId);
+  return provider?.locality === "local" ? "on this Mac" : "cloud";
+}
+
+// Renders model choices, provider keys and failover.
 export default function ApiSection({ context: c }: SectionComponentProps) {
   const keyRows = useMemo(() => {
     return c.keyProviders.map((provider) => ({
@@ -35,10 +40,13 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
     <>
       <div
         data-setting-row
-        className="grid grid-cols-[minmax(0,1fr)_26px_minmax(0,1fr)_26px_.82fr] items-stretch gap-1 py-5 @max-[600px]/pane:grid-cols-1"
+        className="grid grid-cols-[minmax(0,1fr)_26px_minmax(0,1fr)] items-stretch gap-y-2.5 py-5 @max-[600px]/pane:grid-cols-1"
       >
         <div className="flex flex-col gap-2 rounded-[20px] border border-line bg-card p-3 shadow-sm">
-          <span className="label-meta text-[9px] text-faint">01 · Hear</span>
+          <span className="label-meta flex justify-between gap-2 text-[10px] text-faint">
+            <span>01 · Hear</span>
+            <span>{localityLabel(c.settings.transcriptionProvider)}</span>
+          </span>
           <b className="text-display text-[20px]">Transcription</b>
           <ModelPicker
             role="transcription"
@@ -51,13 +59,6 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
               })
             }
           />
-          <small className="label-meta text-[9px] text-faint">
-            {KNOWN_PROVIDERS.find(
-              (provider) => provider.id === c.settings.transcriptionProvider,
-            )?.locality === "local"
-              ? "on this Mac"
-              : "cloud"}
-          </small>
         </div>
         <ArrowRight
           aria-hidden="true"
@@ -65,7 +66,10 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
           className="self-center justify-self-center text-faint @max-[600px]/pane:rotate-90"
         />
         <div className="flex flex-col gap-2 rounded-[20px] border border-line bg-card p-3 shadow-sm">
-          <span className="label-meta text-[9px] text-faint">02 · Clean</span>
+          <span className="label-meta flex justify-between gap-2 text-[10px] text-faint">
+            <span>02 · Clean</span>
+            <span>{localityLabel(c.settings.formattingProvider)}</span>
+          </span>
           <b className="text-display text-[20px]">Cleanup</b>
           <ModelPicker
             role="cleanup"
@@ -78,32 +82,21 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
               })
             }
           />
-          <small className="label-meta text-[9px] text-faint">
-            {KNOWN_PROVIDERS.find(
-              (provider) => provider.id === c.settings.formattingProvider,
-            )?.locality === "local"
-              ? "on this Mac"
-              : "cloud"}
-          </small>
         </div>
-        <ArrowRight
-          aria-hidden="true"
-          size={14}
-          className="self-center justify-self-center text-faint @max-[600px]/pane:rotate-90"
-        />
         <button
           type="button"
           onClick={c.openDictionary}
-          className="flex flex-col gap-2 rounded-[20px] border border-white/10 bg-[#0d0d0f] p-3 text-left text-[#f3f3f5]"
+          className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[20px] border border-white/10 bg-[#0d0d0f] px-4 py-3 text-left text-[#f3f3f5]"
         >
-          <span className="label-meta text-[9px] text-white/55">03 · Fix</span>
-          <b className="text-display text-[20px]">Dictionary &amp; snippets</b>
-          <span className="mt-auto text-[12px] text-white/75">
-            {c.dictionaryCount} rules · {c.snippetCount} snippets
+          <span className="label-meta text-[10px] text-white/70">03 · Fix</span>
+          <b className="text-display text-[16px]">Dictionary &amp; snippets</b>
+          <span className="text-[12px] text-white/80">
+            {c.dictionaryCount} {c.dictionaryCount === 1 ? "rule" : "rules"} ·{" "}
+            {c.snippetCount} {c.snippetCount === 1 ? "snippet" : "snippets"}
           </span>
-          <small className="label-meta text-[9px] text-white/45">
+          <span className="label-meta ml-auto text-[10px] text-white/70">
             on this Mac
-          </small>
+          </span>
         </button>
       </div>
       <Group title="Provider keys">
@@ -195,7 +188,7 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
                           })
                         }
                         placeholder="Paste API key"
-                        className="min-w-[150px] flex-1 font-mono"
+                        className="min-w-[150px] flex-1 border border-line bg-card font-mono"
                       />
                       <Button
                         size="sm"
@@ -232,7 +225,7 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
                       })
                     }
                     placeholder="Paste API key"
-                    className="min-w-[180px] flex-1 font-mono"
+                    className="min-w-[180px] flex-1 border border-line bg-card font-mono"
                   />
                   <Button
                     size="sm"
@@ -253,12 +246,18 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
                     size="sm"
                     variant="ghost"
                     onClick={() => {
+                      c.clearKeyTestError();
                       c.setEditingKey(null);
                       c.setKeyDrafts({ ...c.keyDrafts, [providerId]: "" });
                     }}
                   >
                     Cancel
                   </Button>
+                  {c.keyTestError?.providerId === providerId && (
+                    <p role="alert" className="w-full text-[12px] text-red-600 dark:text-red-400">
+                      {c.keyTestError.message} Your saved key is unchanged.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -277,57 +276,6 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
             }
           />
         </Row>
-        <Row
-          title="Processing mode"
-          description="Choose when Vaani uses cloud providers or local whisper.cpp."
-        >
-          <Select
-            value={c.settings.offlineMode}
-            onChange={(value) =>
-              void c.updateSettings({
-                offlineMode: value as typeof c.settings.offlineMode,
-              })
-            }
-            options={[
-              { value: "auto", label: "Cloud with local fallback" },
-              { value: "always-offline", label: "Local only" },
-              { value: "always-online", label: "Cloud only" },
-            ]}
-          />
-        </Row>
-      </Group>
-      <Group title="Local whisper.cpp models">
-        {c.whisperModels.length ? (
-          c.whisperModels.map((model) => (
-            <div
-              key={model}
-              data-setting-row
-              className="my-2 flex items-center gap-3 rounded-[18px] bg-surface p-3"
-            >
-              <Cpu size={17} className="text-muted" />
-              <span className="min-w-0 flex-1 font-mono text-[12px]">
-                {model}
-              </span>
-              {c.settings.localWhisperModel === model ? (
-                <Tag tone="mint">In use</Tag>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    void c.updateSettings({ localWhisperModel: model })
-                  }
-                >
-                  Use
-                </Button>
-              )}
-            </div>
-          ))
-        ) : (
-          <p className="py-3 text-[12px] text-muted">
-            No local models are installed.
-          </p>
-        )}
       </Group>
     </>
   );

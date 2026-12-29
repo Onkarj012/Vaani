@@ -1,3 +1,4 @@
+import { KNOWN_PROVIDERS } from "@shared/defaults";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -129,8 +130,12 @@ function Sidebar({ onSettings }: { onSettings: () => void }) {
     settings.formattingProvider;
   const details =
     status === "recording"
-      ? "Tap Send or press fn again"
-      : `${providerNames[settings.transcriptionProvider] ?? settings.transcriptionProvider} → ${cleanupName}`;
+      ? settings.dictationMode === "push-to-talk"
+        ? "Let go to finish"
+        : settings.dictationMode === "toggle"
+          ? `Press ${formatHotkeyLabel(settings.primaryHotkey)} again to finish`
+          : "Esc cancels"
+      : `${providerNames[settings.transcriptionProvider] ?? KNOWN_PROVIDERS.find((provider) => provider.id === settings.transcriptionProvider)?.name ?? settings.transcriptionProvider} → ${cleanupName}`;
 
   useEffect(() => {
     let alive = true;
@@ -217,7 +222,7 @@ function Sidebar({ onSettings }: { onSettings: () => void }) {
             />
           </div>
         )}
-        <div className="relative z-[1] mt-[9px] truncate font-mono text-[11px] leading-[1.55] text-white/50 @max-[860px]/win:hidden">
+        <div className="relative z-[1] mt-[9px] font-mono text-[11px] leading-[1.55] text-white/65 @max-[860px]/win:hidden">
           {details}
           {micName && status !== "recording" && (
             <span className="block truncate">{micName}</span>
@@ -280,7 +285,7 @@ function AppLayoutContent() {
         event.preventDefault();
         if (historyRoute) {
           document
-            .querySelector<HTMLInputElement>("[data-history-search]")
+            .querySelector<HTMLInputElement>("[data-history-search] input")
             ?.focus();
         } else {
           searchRef.current?.focus();
@@ -306,7 +311,7 @@ function AppLayoutContent() {
 
   useEffect(() => {
     if (!historyRoute || !shouldFocusHistorySearch.current) return;
-    document.querySelector<HTMLInputElement>("[data-history-search]")?.focus();
+    document.querySelector<HTMLInputElement>("[data-history-search] input")?.focus();
     shouldFocusHistorySearch.current = false;
   }, [historyRoute, location.search]);
 
@@ -361,7 +366,7 @@ function AppLayoutContent() {
     <div className="relative h-full min-w-0 @container/win">
       <div
         className="grid h-full min-w-0 grid-cols-[236px_minmax(0,1fr)] overflow-hidden @max-[1080px]/win:grid-cols-[212px_minmax(0,1fr)] @max-[860px]/win:grid-cols-[78px_minmax(0,1fr)]"
-        inert={isOpen || permissionsBlocked ? true : undefined}
+        inert={isOpen || permissionsBlocked || onboardingOpen ? true : undefined}
       >
         <Sidebar onSettings={() => open()} />
         <div className="@container/col flex min-h-0 min-w-0 flex-col overflow-hidden">

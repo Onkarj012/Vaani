@@ -170,14 +170,6 @@ export default function AppProfiles({ context: c }: SectionComponentProps) {
                     }
                   />
                 </Row>
-                <Row title="Press Return after inserting">
-                  <Toggle
-                    checked={profile.autoSubmit ?? false}
-                    onChange={(value) =>
-                      c.patchProfile(profile.id, { autoSubmit: value })
-                    }
-                  />
-                </Row>
                 <Button
                   variant="ghost"
                   size="sm"
