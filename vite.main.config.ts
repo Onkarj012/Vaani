@@ -27,7 +27,8 @@ const buildGitSha = resolveBuildGitSha();
 
 export default defineConfig({
   define: {
-    __VAANI_BUILD_GIT_SHA__: JSON.stringify(buildGitSha)
+    __VAANI_BUILD_GIT_SHA__: JSON.stringify(buildGitSha),
+    "process.env.VAANI_TEST_BUILD": JSON.stringify(process.env.VAANI_TEST_BUILD ?? "")
   },
   resolve: {
     alias: {

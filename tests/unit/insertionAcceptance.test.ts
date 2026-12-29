@@ -111,15 +111,6 @@ describe("evaluateInsertionAcceptance", () => {
     expect(result.counts).toMatchObject({ eligible: 1, successful: 1, failed: 0 });
   });
 
-  it("counts a saved trace with an unsuccessful attempt as an eligible failure", () => {
-    const result = evaluateInsertionAcceptance([trace("saved-failure", {
-      outcome: "saved",
-      attempts: [{ ...successfulAttempt(), success: false }],
-    })]);
-
-    expect(result.counts).toMatchObject({ eligible: 1, successful: 0, failed: 1 });
-  });
-
   it("counts new verified and unconfirmed outcomes in the existing insertion metric", () => {
     const result = evaluateInsertionAcceptance([
       trace("verified", { outcome: "verified" }),

@@ -8,6 +8,9 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+// scripts/test-app.sh sets this to build "Vaani Test", which macOS treats as a separate app.
+const isTestBuild = process.env.VAANI_TEST_BUILD === "1";
+
 const config: ForgeConfig = {
   hooks: {
     postMake: async (_forgeConfig, makeResults) => {
@@ -33,10 +36,10 @@ const config: ForgeConfig = {
   },
   packagerConfig: {
     asar: true,
-    appBundleId: "com.onkarj012.vaani",
+    appBundleId: isTestBuild ? "com.onkarj012.vaani.test" : "com.onkarj012.vaani",
     appCategoryType: "public.app-category.productivity",
     icon: "assets/icon",
-    name: "Vaani",
+    name: isTestBuild ? "Vaani Test" : "Vaani",
     executableName: "Vaani",
     appCopyright: "© 2026 Onkarj012",
     darwinDarkModeSupport: true,
@@ -50,14 +53,17 @@ const config: ForgeConfig = {
       join(__dirname, "assets", "iconset", "trayTemplate@2x.png"),
     ],
     osxSign: {
-      identity: process.env.APPLE_ID && process.env.APPLE_PASSWORD && process.env.APPLE_TEAM_ID
+      // A fixed identity keeps the macOS permissions granted across rebuilds.
+      identity: isTestBuild ? "Vaani Dev Signing" : process.env.APPLE_ID && process.env.APPLE_PASSWORD && process.env.APPLE_TEAM_ID
         ? "Developer ID Application"
         : "-",
       identityValidation: false,
       preAutoEntitlements: false,
       optionsForFile: () => ({
         entitlements: "entitlements.plist",
-        hardenedRuntime: true
+        hardenedRuntime: true,
+        // Asking Apple for a timestamp per file takes minutes and only matters for releases.
+        ...(isTestBuild ? { timestamp: "none" } : {})
       })
     },
     osxNotarize: process.env.APPLE_ID && process.env.APPLE_PASSWORD && process.env.APPLE_TEAM_ID ? {
