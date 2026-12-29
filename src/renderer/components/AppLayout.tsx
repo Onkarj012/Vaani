@@ -365,7 +365,7 @@ function AppLayoutContent() {
       >
         <Sidebar onSettings={() => open()} />
         <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-          <header className="flex h-14 shrink-0 items-center gap-2.5 [-webkit-app-region:drag] [&_button]:[-webkit-app-region:no-drag] [&_input]:[-webkit-app-region:no-drag] px-[max(26px,calc((100cqw-1760px)/2-18px))] pl-[max(44px,calc((100cqw-1760px)/2))] pt-2 @max-[720px]/win:px-4 @max-[720px]/win:pl-6">
+          <header className="flex h-14 shrink-0 items-center gap-2.5 [-webkit-app-region:drag] [&_button]:[-webkit-app-region:no-drag] [&_input]:[-webkit-app-region:no-drag] px-[max(26px,calc((100cqw-1180px)/2-18px))] pl-[max(44px,calc((100cqw-1180px)/2))] pt-2 @max-[720px]/win:px-4 @max-[798px]/win:pl-6">
             <div className="label-meta mr-auto whitespace-nowrap text-[10px] text-faint">
               VAANI / <b className="font-medium text-ink">{current}</b>
             </div>
