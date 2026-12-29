@@ -9,6 +9,8 @@ export function useSettings() {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const latest = useRef(createLatestResponse()).current;
+  // Counted apart from `latest`: main announces each save, so a reload often overtakes its response.
+  const newestSave = useRef(0);
 
   const apply = useCallback((next: Settings) => {
     setSettings(next);
@@ -31,11 +33,12 @@ export function useSettings() {
   }, [reload]);
 
   const updateSettings = useCallback(async (patch: Partial<Settings>) => {
+    const save = ++newestSave.current;
     try {
       await latest.run(() => window.vaani.updateSettings(patch), apply);
-      setSaveError(null);
+      if (save === newestSave.current) setSaveError(null);
     } catch (err) {
-      setSaveError(readableIpcError(err));
+      if (save === newestSave.current) setSaveError(readableIpcError(err));
       void reload();
     }
   }, [latest, apply, reload]);

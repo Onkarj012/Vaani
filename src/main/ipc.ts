@@ -1,4 +1,5 @@
 import { app, clipboard, ipcMain, shell, systemPreferences } from "electron";
+import { createHash } from "node:crypto";
 import { isAbsolute, join, normalize } from "node:path";
 import { dataPath } from "@main/dataPaths";
 import { autoUpdater } from "electron-updater";
@@ -799,15 +800,16 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
   });
 
   // Phase 1: Provider API key testing
-  // The last key tested but not saved, so saving it can keep its result. Cleared on the next save.
-  let testedKey: { providerId: string; apiKey: string; validation: ProviderKeyValidation } | null = null;
+  // Result of the last valid key tested but not saved, so saving it can keep that result. Holds a digest, never the key.
+  let testedKey: { providerId: string; digest: string; validation: ProviderKeyValidation } | null = null;
+  const keyDigest = (apiKey: string): string => createHash("sha256").update(apiKey).digest("hex");
 
   ipcMain.handle(IpcChannel.SetProviderApiKey, async (event, providerId: unknown, apiKey: unknown) => {
     requireAllowedSender(event, [mainWindow]);
     if (!isBoundedString(providerId, MAX_ID_LENGTH, false) || !isBoundedString(apiKey, MAX_SECRET_LENGTH, false)) return getSanitizedSettings();
     if (!credentials || keyChangeBlocked()) return getSanitizedSettings();
     await credentials.set(providerId, apiKey);
-    const tested = testedKey?.providerId === providerId && testedKey.apiKey === apiKey ? testedKey.validation : null;
+    const tested = testedKey?.providerId === providerId && testedKey.digest === keyDigest(apiKey) ? testedKey.validation : null;
     testedKey = null;
     syncProviderApiKeyMetadata(providerId, true, tested);
     return getSanitizedSettings();
@@ -818,6 +820,7 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
     if (!isBoundedString(providerId, MAX_ID_LENGTH, false)) return getSanitizedSettings();
     if (!credentials || keyChangeBlocked()) return getSanitizedSettings();
     await credentials.delete(providerId);
+    testedKey = null;
     syncProviderApiKeyMetadata(providerId, false, null);
     return getSanitizedSettings();
   });
@@ -832,7 +835,7 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
     // The result describes the submitted key, so it is only recorded when that is the saved one.
     const validation = { ...result, testedAt: new Date().toISOString() };
     if (credentials && await credentials.get(providerId) !== apiKey) {
-      testedKey = result.valid ? { providerId, apiKey, validation } : null;
+      testedKey = result.valid ? { providerId, digest: keyDigest(apiKey), validation } : null;
       return result;
     }
     const hasKey = credentials !== undefined
