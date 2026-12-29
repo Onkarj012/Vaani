@@ -24,7 +24,7 @@ describe("RecorderWindowController", () => {
     const ack: RecorderSuspensionAck = {
       sessionId: "renderer-session",
       ok: true,
-      partialClip: { pcmData: [0.1], sampleRate: 16_000, durationSeconds: 0.5, rmsFrames: [0.1] },
+      partialClip: { pcmData: Float32Array.of(0.1), sampleRate: 16_000, durationSeconds: 0.5, rmsFrames: [0.1] },
     };
     expect(controller.acknowledgeLifecycleSuspension(ack)).toBe(true);
 

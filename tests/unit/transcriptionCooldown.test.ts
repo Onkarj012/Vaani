@@ -19,7 +19,7 @@ vi.mock("@main/providers", () => ({
 
 type Transcribe = TranscriptionProvider["transcribe"];
 
-const clip: AudioClip = { pcmData: [0.1, 0.2], sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
+const clip: AudioClip = { pcmData: new Float32Array([0.1, 0.2]), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
 const TWO_MINUTES_MS = 120_000;
 const GROQ_TIMEOUT = "Groq did not answer in time.";
 const FALLBACK_REASON = "Groq Whisper timed out in the last two minutes, so OpenRouter runs first.";

@@ -71,8 +71,7 @@ export const LocalWhisperProvider: TranscriptionProvider = {
       throw new Error("No Whisper model loaded. Go to Settings → Offline Mode to download a model.");
     }
 
-    const pcmData = new Float32Array(clip.pcmData);
-    const result = mod.whisperTranscribe(pcmData, clip.sampleRate);
+    const result = mod.whisperTranscribe(clip.pcmData, clip.sampleRate);
     throwIfAborted(options.signal);
     if (!result?.trim()) throw new Error("No speech detected.");
     const rawText = result.trim();
