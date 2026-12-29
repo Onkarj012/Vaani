@@ -195,7 +195,7 @@ export default function History() {
         subtitle="Everything you dictated, with what Vaani changed."
       />
       <div className="mb-4 flex shrink-0 flex-wrap items-center gap-3">
-        <label className="flex h-10 w-[340px] max-w-full items-center gap-[9px] rounded-full bg-surface px-[15px] text-muted">
+        <label className="flex h-10 w-[340px] max-w-full items-center gap-[9px] rounded-full bg-surface px-[15px] text-muted focus-within:ring-2 focus-within:ring-accent/50">
           <SearchFieldInput value={query} onChange={setQuery} />
         </label>
         <FilterChips
@@ -253,15 +253,15 @@ export default function History() {
                       {entry.cleanedText.split("\n")[0] || "Empty dictation"}
                     </span>
                     <span className="mt-1 block truncate text-xs text-muted">
-                      {app} ·{" "}
-                      {new Date(entry.timestamp).toLocaleTimeString("en-US", {
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}
+                      {app}
+                      <span className="hidden @max-[720px]/main:inline">
+                        {" "}
+                        · {time}
+                      </span>
                       {lineSummary && (
                         <>
                           {" "}
-                          · <span className="text-accent">✎ {lineSummary}</span>
+                          · <span className="text-accent-ink">✎ {lineSummary}</span>
                         </>
                       )}
                     </span>
@@ -437,6 +437,7 @@ function SearchFieldInput({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder="Search what you said…"
+        aria-label="Search what you said"
         className="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-muted"
       />
       <kbd className="pointer-events-none rounded-[7px] border border-line bg-card px-1.5 py-1 text-[11px] font-semibold text-ink">

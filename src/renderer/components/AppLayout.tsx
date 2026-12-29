@@ -77,7 +77,7 @@ function Navigation({ onSettings }: { onSettings: () => void }) {
             end={path === "/app"}
             title={`${label} (⌘${index + 1})`}
             className={({ isActive }) =>
-              `group flex items-center gap-3 rounded-full px-3.5 py-[9px] text-sm no-underline transition-colors @max-[860px]/win:size-12 @max-[860px]/win:justify-center @max-[860px]/win:px-0 ${isActive ? "bg-accent/15 font-semibold text-accent dark:text-[#a6a6ef]" : "font-medium text-muted hover:bg-surface hover:text-ink"}`
+              `group flex items-center gap-3 rounded-full px-3.5 py-[9px] text-sm no-underline transition-colors @max-[860px]/win:size-12 @max-[860px]/win:justify-center @max-[860px]/win:px-0 ${isActive ? "bg-accent/15 font-semibold text-accent-ink dark:text-[#a6a6ef]" : "font-medium text-muted hover:bg-surface hover:text-ink"}`
             }
             aria-current={location.pathname === path ? "page" : undefined}
           >
@@ -413,7 +413,7 @@ function AppLayoutContent() {
                     >
                       Light{" "}
                       {mode === "light" && (
-                        <Check className="ml-auto text-accent" size={14} />
+                        <Check className="ml-auto text-accent-ink" size={14} />
                       )}
                     </button>
                     <button
@@ -429,7 +429,7 @@ function AppLayoutContent() {
                     >
                       Dark{" "}
                       {mode === "dark" && (
-                        <Check className="ml-auto text-accent" size={14} />
+                        <Check className="ml-auto text-accent-ink" size={14} />
                       )}
                     </button>
                   </div>
@@ -489,7 +489,7 @@ function AppLayoutContent() {
           <main
             className={`@container/main min-w-0 flex-1 overflow-auto pb-11 pt-[50px] @max-[720px]/main:pb-7 @max-[720px]/main:pt-2 ${onboardingOpen ? "touch-none overflow-hidden" : ""}`}
           >
-            <div className="mx-auto w-full max-w-[1848px] px-11 [&_h1]:text-[56px] @max-[720px]/main:px-6 @max-[720px]/main:[&_h1]:text-[46px]">
+            <div className="mx-auto w-full max-w-[1268px] px-11 [&_h1]:text-[56px] @max-[720px]/main:px-6 @max-[720px]/main:[&_h1]:text-[46px]">
               <Outlet />
             </div>
           </main>

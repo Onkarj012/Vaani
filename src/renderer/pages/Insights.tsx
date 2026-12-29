@@ -10,6 +10,8 @@ import {
   derivePeakHours,
   deriveRollingAverage,
   deriveWordsPerDay,
+  formatMinutes,
+  minutesSaved,
 } from "@renderer/lib/homeStats";
 import type { DictationEntry } from "@shared/types";
 
@@ -118,10 +120,11 @@ export default function Insights() {
   hours.forEach((value, hour) => {
     if (value > (hours[peak] ?? 0)) peak = hour;
   });
+  const best = bestStreak(entries, now);
   const rangeLabel = range === 7 ? "Last 7 days" : `Last ${range} days`;
 
   return (
-    <div className="mx-auto max-w-[1180px]">
+    <div>
       <PageHeader
         eyebrow={rangeLabel}
         title="Insights"
@@ -138,7 +141,7 @@ export default function Insights() {
           tone="butter"
           label="Words"
           value={words.toLocaleString()}
-          sub={`≈ ${Math.round(words / 45 / 60)} h of typing saved`}
+          sub={`${formatMinutes(minutesSaved(entries))} saved vs typing`}
         />
         <Kpi
           tone="mint"
@@ -149,8 +152,8 @@ export default function Insights() {
         <Kpi
           tone="sky"
           label="Streak"
-          value={`${currentStreak} days`}
-          sub={`Best: ${bestStreak(entries, now)} days`}
+          value={`${currentStreak} ${currentStreak === 1 ? "day" : "days"}`}
+          sub={`Best: ${best} ${best === 1 ? "day" : "days"}`}
         />
         <Kpi
           tone="blush"

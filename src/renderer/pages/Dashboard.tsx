@@ -198,7 +198,7 @@ export default function Dashboard() {
   const pasteHotkey = formatHotkeyLabel(settings.pasteLatestHotkey);
 
   return (
-    <div className="mx-auto max-w-[1180px]">
+    <div>
       <PageHeader
         eyebrow={dateLabel}
         title={greeting}
@@ -436,7 +436,7 @@ function RecentCard({
           Recent dictations
         </h2>
         <Link
-          className="text-xs font-semibold text-accent hover:underline"
+          className="text-xs font-semibold text-accent-ink hover:underline"
           to="/app/history"
         >
           Open History →
@@ -455,7 +455,7 @@ function RecentCard({
               </p>
               <div className="mt-1 text-xs text-muted">
                 {entry.app} · {entry.time} · {entry.wordCount} {entry.wordCount === 1 ? "word" : "words"}
-                {entry.changes && <span className="text-accent"> · ✎ {entry.changes}</span>}
+                {entry.changes && <span className="text-accent-ink"> · ✎ {entry.changes}</span>}
               </div>
             </div>
             <div className="flex opacity-70 group-hover:opacity-100 group-focus-within:opacity-100">

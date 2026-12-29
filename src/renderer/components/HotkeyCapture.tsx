@@ -133,13 +133,13 @@ export function HotkeyCapture({ value, onChange, disabled, autoStart }: HotkeyCa
         aria-label={capturing ? "Listening for a shortcut. Press keys, or Escape to cancel." : `Shortcut: ${spokenHotkey(value)}. Press to change.`}
       >
         {capturing && preview.length === 0 ? (
-          <span className="label-meta text-[11px] text-accent">Press any key…</span>
+          <span className="label-meta text-[11px] text-accent-ink">Press any key…</span>
         ) : (
           // The button's label already says the keys in words, so VoiceOver skips the symbols.
           <KbdGroup aria-hidden="true">
             {displayParts.map((k, i) => (
               <span key={i} className="inline-flex items-center gap-1">
-                <Kbd className={cn(capturing && "border-accent bg-accent/10 text-accent")}>{MOD_SYMBOL[k] ?? k}</Kbd>
+                <Kbd className={cn(capturing && "border-accent bg-accent/10 text-accent-ink")}>{MOD_SYMBOL[k] ?? k}</Kbd>
                 {i < displayParts.length - 1 && <span className="text-[11px] text-faint">+</span>}
               </span>
             ))}

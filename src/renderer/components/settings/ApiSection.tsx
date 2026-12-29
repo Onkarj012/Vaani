@@ -165,10 +165,9 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
                       <Button
                         size="sm"
                         variant="ghost"
-                        disabled={c.testingProvider === providerId}
                         onClick={() => c.setEditingKey(providerId)}
                       >
-                        {c.testingProvider === providerId ? "Testing…" : "Test"}
+                        Change key
                       </Button>
                       <IconButton
                         aria-label={`Remove ${provider.name} API key`}
@@ -238,12 +237,17 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
                   <Button
                     size="sm"
                     variant="primary"
-                    disabled={!(c.keyDrafts[providerId] ?? "").trim()}
+                    disabled={
+                      c.testingProvider === providerId ||
+                      !(c.keyDrafts[providerId] ?? "").trim()
+                    }
                     onClick={() =>
                       void c.testKey(providerId, c.keyDrafts[providerId])
                     }
                   >
-                    Test and save
+                    {c.testingProvider === providerId
+                      ? "Testing…"
+                      : "Test and save"}
                   </Button>
                   <Button
                     size="sm"

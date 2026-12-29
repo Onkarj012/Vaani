@@ -12,11 +12,13 @@
   --color-card: #ffffff;
   --color-surface: #f4f4f6;
   --color-ink: #1d1d1d;
-  --color-muted: #80808a;
-  --color-faint: #a5a5ad;
+  --color-muted: #62626c;
+  --color-faint: #6d6d77;
   --color-line: #ececef;
   --color-accent: #7575c8;
   --color-accent-strong: #5b5bb5;
+  /* Accent as small text: the fill colour is below 4.5:1 on our backgrounds. */
+  --color-accent-ink: #5b5bb5;
   --color-lav: #e3e3ff;
   --color-sky: #ddeeff;
   --color-mint: #e4f7cf;
@@ -37,8 +39,9 @@ html.dark {
   --color-card: #1b1b1f;
   --color-surface: #222227;
   --color-ink: #f3f3f5;
-  --color-muted: #9c9ca6;
-  --color-faint: #64646d;
+  --color-muted: #a4a4ae;
+  --color-faint: #8a8a94;
+  --color-accent-ink: #9a9ae0;
   --color-line: #2a2a30;
   --color-lav: #c9c9f6;
   --color-sky: #c4def6;

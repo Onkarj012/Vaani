@@ -17,12 +17,14 @@ export function ModelPicker({ role, provider, modelId, onChange }: {
     const providerName = KNOWN_PROVIDERS.find((p) => p.id === entry.provider)?.name ?? entry.provider
     return {
       value: modelOptionValue(entry.provider, entry.modelId),
-      label: `${entry.displayName} · ${providerName} · ${formatModelPrice(entry.price)}`,
+      label: entry.displayName,
+      detail: `${providerName} · ${formatModelPrice(entry.price)}`,
     }
   })
 
   return (
     <Select
+      aria-label={role === 'transcription' ? 'Transcription model' : 'Cleanup model'}
       value={modelOptionValue(provider, modelId)}
       onChange={(value) => {
         const entry = choices.find((candidate) => modelOptionValue(candidate.provider, candidate.modelId) === value)

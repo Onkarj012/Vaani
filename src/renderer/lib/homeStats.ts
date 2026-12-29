@@ -47,6 +47,22 @@ export function deriveWordsPerDay(entries: DictationEntry[], days: number, now =
   });
 }
 
+const TYPING_WPM = 45;
+
+// Minutes saved by speaking: time to type the words at 45 wpm, less the time spent speaking them.
+export function minutesSaved(entries: DictationEntry[]): number {
+  const words = entries.reduce((sum, entry) => sum + countWords(entry.cleanedText), 0);
+  const speaking = entries.reduce((sum, entry) => sum + Math.max(0, entry.durationSeconds), 0) / 60;
+  return Math.max(0, Math.round(words / TYPING_WPM - speaking));
+}
+
+// Writes minutes as "8 min" or "2 h 5 min".
+export function formatMinutes(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  if (!hours) return `${minutes} min`;
+  return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+}
+
 // Derives Home totals from saved dictations without changing history data.
 export function deriveHomeStats(entries: DictationEntry[], now = new Date()): HomeStats {
   const today = localDay(now);
@@ -58,7 +74,7 @@ export function deriveHomeStats(entries: DictationEntry[], now = new Date()): Ho
     sessionsToday: todayEntries.length,
     insertedToday: todayEntries.filter((entry) => entry.injectionStatus === "injected").length,
     savedToday: todayEntries.filter((entry) => entry.injectionStatus === "saved").length,
-    timeSavedMinutes: Math.round(wordsToday / 45),
+    timeSavedMinutes: minutesSaved(todayEntries),
     speakingPace: speakingMinutes > 0 ? Math.round(wordsToday / speakingMinutes) : 0,
     streak: deriveStreak(computeEntryFacts(entries), now),
     days: deriveWordsPerDay(entries, 14, now),

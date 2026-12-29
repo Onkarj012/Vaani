@@ -20,7 +20,17 @@ export default function ShortcutsSection({
 
   return (
     <Group title="Shortcuts">
-      <Row title="Dictate" description={dictateDescription}>
+      <Row
+        title="Dictate"
+        description={
+          <>
+            {dictateDescription}
+            <span className="block">
+              Some keyboards don&apos;t report the Fn key. Test after changing.
+            </span>
+          </>
+        }
+      >
         <div className="flex flex-wrap items-center gap-2">
           {c.hotkeyEditing === "primary" ? (
             <>
@@ -50,9 +60,6 @@ export default function ShortcutsSection({
           )}
         </div>
       </Row>
-      <p className="-mt-2 pb-3 text-[11px] text-muted">
-        Fn key detection is hardware-dependent. Test after changing.
-      </p>
       <Row
         title="Paste latest"
         description="Insert the most recent dictation again."

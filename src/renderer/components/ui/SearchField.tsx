@@ -21,7 +21,7 @@ const SearchField = forwardRef<
   return (
     <label
       className={cn(
-        "flex h-10 min-w-0 items-center gap-[9px] rounded-full bg-surface px-[15px] text-muted",
+        "flex h-10 min-w-0 items-center gap-[9px] rounded-full bg-surface px-[15px] text-muted focus-within:ring-2 focus-within:ring-accent/50",
         className,
       )}
     >
@@ -34,6 +34,7 @@ const SearchField = forwardRef<
           onChange ? (event) => onChange(event.target.value) : undefined
         }
         placeholder={placeholder}
+        aria-label={placeholder.replace("…", "")}
         onKeyDown={onKeyDown}
       />
       {hint && (

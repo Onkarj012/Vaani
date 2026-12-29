@@ -181,7 +181,9 @@ export default function Snippets() {
       >
         {visibleSnippets.length === 0 && openIndex !== NEW_SNIPPET ? (
           <p className="px-4 py-12 text-center text-sm text-muted">
-            No snippets match.
+            {snippets.length
+              ? "No snippets match."
+              : "No snippets yet. Add one for text you type often."}
           </p>
         ) : (
           <>
@@ -295,12 +297,12 @@ function SnippetRow({
             : "snippet-new"
         }
         className={cn(
-          "grid w-full grid-cols-[150px_minmax(0,1fr)_auto_16px] items-center gap-3.5 rounded-[18px] px-4 py-3.5 text-left hover:bg-surface @max-[720px]/main:grid-cols-[100px_minmax(0,1fr)_16px]",
+          "grid w-full grid-cols-[150px_minmax(0,1fr)_auto_16px] items-center gap-3.5 rounded-[18px] px-4 py-3.5 text-left hover:bg-surface @max-[720px]/main:grid-cols-[100px_minmax(0,1fr)_auto_16px]",
           isOpen && "hover:bg-blush",
         )}
       >
         <span className="truncate font-display text-[23px] font-extrabold tracking-[-.03em] text-ink">
-          <span className="text-accent">/</span>
+          <span className="text-accent-ink">/</span>
           {snippet?.trigger ?? draft?.trigger ?? "trigger"}
         </span>
         <span className="min-w-0 truncate text-[13px] text-muted">
@@ -318,7 +320,10 @@ function SnippetRow({
         {snippet && (
           <Tag
             tone={snippet.appProfileIds?.length ? "sky" : "mint"}
-            className="@max-[720px]/main:hidden"
+            className={cn(
+              "max-w-[140px] truncate",
+              snippet.appProfileIds === undefined && "@max-[720px]/main:hidden",
+            )}
           >
             {scopeName(snippet)}
           </Tag>
@@ -349,7 +354,7 @@ function SnippetRow({
               <span className="label-meta mb-1.5 block text-[10px] text-faint">
                 Trigger
               </span>
-              <span className="flex h-[42px] items-center rounded-xl border border-line bg-bg px-3 font-mono text-[15px] font-semibold text-accent">
+              <span className="flex h-[42px] items-center rounded-xl border border-line bg-bg px-3 font-mono text-[15px] font-semibold text-accent-ink">
                 <span>/</span>
                 <Input
                   aria-label="Trigger"
@@ -452,7 +457,7 @@ function SnippetRow({
                 Add app profiles in Settings › Language to limit a snippet.{" "}
                 <button
                   type="button"
-                  className="font-semibold text-accent underline underline-offset-2"
+                  className="font-semibold text-accent-ink underline underline-offset-2"
                   onClick={onOpenSettings}
                 >
                   Open Language settings

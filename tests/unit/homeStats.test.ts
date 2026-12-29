@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DictationEntry } from "@shared/types";
-import { deriveAppUsage, deriveHomeStats, derivePeakHours, deriveRollingAverage, deriveWordsPerDay } from "@renderer/lib/homeStats";
+import { deriveAppUsage, deriveHomeStats, derivePeakHours, deriveRollingAverage, deriveWordsPerDay, formatMinutes, minutesSaved } from "@renderer/lib/homeStats";
 
 // Creates a minimal dictation entry for derivation tests.
 function makeEntry(id: string, timestamp: Date, text: string, appName: string, injectionStatus: "injected" | "saved" = "injected", durationSeconds = 60): DictationEntry {
@@ -17,6 +17,13 @@ const entries = [
 describe("home statistics", () => {
   it("derives Home totals and the current streak", () => {
     expect(deriveHomeStats(entries, now)).toMatchObject({ wordsToday: 5, sessionsToday: 2, insertedToday: 1, savedToday: 1, timeSavedMinutes: 0, speakingPace: 3, streak: 2 });
+  });
+
+  it("counts time saved as typing time at 45 wpm less the time spent speaking", () => {
+    const ninetyWords = Array(90).fill("word").join(" ");
+    expect(minutesSaved([makeEntry("a", now, ninetyWords, "Editor", "injected", 60)])).toBe(1);
+    expect(minutesSaved([makeEntry("slow", now, "one", "Editor", "injected", 60)])).toBe(0);
+    expect([11, 60, 125].map(formatMinutes)).toEqual(["11 min", "1 h", "2 h 5 min"]);
   });
 
   it("returns one local-day word bucket for each requested day", () => {

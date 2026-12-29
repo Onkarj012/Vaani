@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
+import { FieldLabelContext, useFieldLabel } from "@renderer/components/ui/field-label";
 import type {
   Settings,
   PermissionStatus,
@@ -76,25 +77,39 @@ export function Row({
   className = "",
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
   children: ReactNode;
   wide?: boolean;
   className?: string;
 }) {
+  const id = useId();
+  const label = useMemo(
+    () => ({
+      labelId: id,
+      descriptionId: description ? `${id}-description` : undefined,
+    }),
+    [id, description],
+  );
   return (
     <div
       data-setting-row
       className={`flex ${wide ? "flex-col items-stretch gap-3" : "items-center gap-5"} border-b border-line py-[15px] last:border-b-0 ${className}`}
     >
       <div className="min-w-0 flex-1">
-        <div className="text-[14px] font-semibold text-ink">{title}</div>
+        <div id={label.labelId} className="text-[14px] font-semibold text-ink">
+          {title}
+        </div>
         {description && (
-          <p className="mt-[3px] text-[12.5px] leading-[1.45] text-muted">
+          <p
+            id={label.descriptionId}
+            className="mt-[3px] text-[12.5px] leading-[1.45] text-muted">
             {description}
           </p>
         )}
       </div>
-      <div className={wide ? "" : "shrink-0"}>{children}</div>
+      <div className={wide ? "" : "shrink-0"}>
+        <FieldLabelContext value={label}>{children}</FieldLabelContext>
+      </div>
     </div>
   );
 }
@@ -125,9 +140,11 @@ export function OptionCards<T extends string>({
   options: { value: T; label: string; description: string }[];
   onChange: (value: T) => void;
 }) {
+  const label = useFieldLabel();
   return (
     <div
       role="radiogroup"
+      {...label}
       className="grid grid-cols-3 gap-2 @max-[600px]/pane:grid-cols-1"
     >
       {options.map((option) => (

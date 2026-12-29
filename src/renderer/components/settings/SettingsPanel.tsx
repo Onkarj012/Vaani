@@ -75,7 +75,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                   type="button"
                   aria-current={panel.section === item.id ? "page" : undefined}
                   onClick={() => panel.setSection(item.id)}
-                  className={`flex min-h-9 items-center gap-2 rounded-full px-2.5 text-left text-[12.5px] transition-colors ${panel.section === item.id ? "bg-accent/10 font-semibold text-accent" : "text-muted hover:bg-bg hover:text-ink"}`}
+                  className={`flex min-h-9 items-center gap-2 rounded-full px-2.5 text-left text-[12.5px] transition-colors ${panel.section === item.id ? "bg-accent/10 font-semibold text-accent-ink" : "text-muted hover:bg-bg hover:text-ink"}`}
                 >
                   <Icon size={15} strokeWidth={1.8} />
                   {item.label}

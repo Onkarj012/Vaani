@@ -1,3 +1,4 @@
+import { useFieldLabel } from "./field-label"
 import { cn } from "@renderer/lib/utils"
 
 // Renders a labelled on or off switch.
@@ -12,12 +13,13 @@ export function Toggle({
   disabled?: boolean
   "aria-label"?: string
 }) {
+  const label = useFieldLabel(ariaLabel)
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
-      aria-label={ariaLabel ?? "Toggle"}
+      {...label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(

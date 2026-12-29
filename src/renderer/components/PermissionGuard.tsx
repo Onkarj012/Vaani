@@ -185,7 +185,7 @@ export default function PermissionGuard({ onBlockingChange }: PermissionGuardPro
         className="flex max-h-[min(92vh,760px)] w-full max-w-[620px] flex-col overflow-hidden rounded-[20px] bg-bg shadow-card outline-none"
       >
         <div className="shrink-0 border-b border-line px-6 pb-5 pt-7 sm:px-8">
-          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/10 text-accent">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/10 text-accent-ink">
             {checking ? <Loader2 size={24} className="animate-spin-ui" /> : <ShieldCheck size={24} />}
           </div>
           <h1 id="permission-guard-title" className="text-display text-3xl text-ink">Permissions required</h1>
@@ -228,7 +228,7 @@ export default function PermissionGuard({ onBlockingChange }: PermissionGuardPro
           </div>
 
           {error && (
-            <div className="mt-4 flex items-start gap-2 rounded-xl border border-accent/20 bg-accent/5 px-4 py-3 text-left text-xs leading-relaxed text-accent">
+            <div className="mt-4 flex items-start gap-2 rounded-xl border border-accent/20 bg-accent/5 px-4 py-3 text-left text-xs leading-relaxed text-accent-ink">
               <AlertCircle size={16} className="mt-0.5 shrink-0" />
               <span>{error}</span>
             </div>
@@ -265,18 +265,18 @@ function PermissionRow({
   return (
     <Card tone={granted ? "mint" : "surface"} className="p-4" bordered>
       <div className="flex items-start gap-3">
-        <div className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${granted ? "bg-accent/10 text-accent" : "bg-bg text-muted"}`}>
+        <div className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${granted ? "bg-accent/10 text-accent-ink" : "bg-bg text-muted"}`}>
           {icon}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-semibold text-ink">{title}</div>
-            <div className={`flex items-center gap-1.5 text-xs font-medium ${granted ? "text-accent" : "text-muted"}`}>
+            <div className={`flex items-center gap-1.5 text-xs font-medium ${granted ? "text-accent-ink" : "text-muted"}`}>
               {granted ? <CheckCircle2 size={14} /> : null}{getPermissionStatusLabel(state)}
             </div>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-muted">{description}</p>
-          {guidance && <p className="mt-2 text-xs leading-relaxed text-accent">{guidance}</p>}
+          {guidance && <p className="mt-2 text-xs leading-relaxed text-accent-ink">{guidance}</p>}
           {!granted && action !== "none" && (
             <div className="mt-3 flex flex-wrap gap-2">
               {action === "request" && <Button ref={primaryRef} variant="accent" size="sm" onClick={onRequest} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin-ui" /> : null}{title === "Microphone" ? "Allow microphone" : "Enable Accessibility"}</Button>}

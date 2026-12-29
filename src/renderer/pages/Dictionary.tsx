@@ -133,7 +133,7 @@ export default function Dictionary() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
-        eyebrow={`${rules.length} rules · ${totalHits} fixes`}
+        eyebrow={`${rules.length} ${rules.length === 1 ? "rule" : "rules"} · ${totalHits} ${totalHits === 1 ? "fix" : "fixes"}`}
         title="Dictionary"
         subtitle="Words Vaani should always write your way. Rules run after cleanup."
       >
@@ -188,7 +188,9 @@ export default function Dictionary() {
         )}
         {filtered.length === 0 && openKey !== NEW_RULE ? (
           <p className="px-4 py-12 text-center text-sm text-muted">
-            No rules match.
+            {rules.length
+              ? "No rules match."
+              : "No rules yet. Add one to choose how Vaani writes a word."}
           </p>
         ) : (
           filtered.map((rule) => (

@@ -24,19 +24,19 @@ export default function UpdateBanner({ notification, onDismiss }: UpdateBannerPr
       break;
     case "available":
       icon = <ArrowUpCircle size={15} />;
-      toneClass = "bg-accent/10 text-accent";
+      toneClass = "bg-accent/10 text-accent-ink";
       break;
     case "downloading":
       icon = <Download size={15} />;
-      toneClass = "bg-accent/10 text-accent";
+      toneClass = "bg-accent/10 text-accent-ink";
       break;
     case "ready":
       icon = <ArrowUpCircle size={15} />;
-      toneClass = "bg-accent/10 text-accent";
+      toneClass = "bg-accent/10 text-accent-ink";
       break;
     case "no-update":
       icon = <ArrowUpCircle size={15} />;
-      toneClass = "bg-accent/10 text-accent";
+      toneClass = "bg-accent/10 text-accent-ink";
       break;
     case "error":
       icon = <X size={15} />;

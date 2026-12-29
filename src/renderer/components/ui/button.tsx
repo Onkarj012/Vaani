@@ -16,7 +16,7 @@ const buttonVariants = cva(
         outline: "",
         soft: "border-transparent bg-surface",
         destructive: "border-transparent bg-red-600 text-white hover:bg-red-700",
-        link: "rounded-none border-0 bg-transparent px-0 text-accent underline-offset-4 hover:underline",
+        link: "rounded-none border-0 bg-transparent px-0 text-accent-ink underline-offset-4 hover:underline",
       },
       size: {
         md: "h-9 px-[15px] text-[13px]",
