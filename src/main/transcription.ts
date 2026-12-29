@@ -250,7 +250,7 @@ export class TranscriptionService {
               }
             });
             throwIfTranscriptionDeadlineExceeded(options?.deadlineAt, scope.signal);
-            if (stallsApply) this.stalledUntil.delete(id);
+            if (!options?.recovery) this.stalledUntil.delete(id);
             const quality = {
               ...result.quality,
               provider: result.quality?.provider ?? id,

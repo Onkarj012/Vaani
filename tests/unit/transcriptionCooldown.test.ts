@@ -207,6 +207,63 @@ describe("a provider timeout starts a cooldown", () => {
     expect(openrouter).not.toHaveBeenCalled();
     expect(groq).toHaveBeenCalledTimes(2);
   });
+
+  it("does not cool a last provider that times out", async () => {
+    const groq = vi.fn<Transcribe>().mockRejectedValueOnce(new Error("Groq API request failed with status 500.")).mockResolvedValue(result("primary"));
+    const openrouter = vi.fn<Transcribe>().mockImplementationOnce(timeout()).mockResolvedValue(result("fallback"));
+    const { service } = setup(groq, openrouter);
+
+    await expect(service.transcribe(clip)).rejects.toThrow(GROQ_TIMEOUT);
+    await expect(service.transcribe(clip, { providerOverride: "openrouter" })).resolves.toMatchObject({ rawText: "fallback" });
+    expect(groq).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("overlapping dictations and cancellation", () => {
+  it.each(["success", "timeout"] as const)("a cancelled request's late %s leaves another dictation's cooldown intact", async (completion) => {
+    let resolveOld!: (value: TranscriptionResult) => void;
+    let rejectOld!: (reason: Error) => void;
+    const groq = vi.fn<Transcribe>()
+      .mockImplementationOnce(() => new Promise<TranscriptionResult>((resolve, reject) => {
+        resolveOld = resolve;
+        rejectOld = reject;
+      }))
+      .mockImplementationOnce(timeout())
+      .mockResolvedValue(result("primary"));
+    const openrouter = vi.fn<Transcribe>().mockResolvedValue(result("fallback"));
+    const { service } = setup(groq, openrouter);
+    const controller = new AbortController();
+    const old = service.transcribe(clip, { signal: controller.signal }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(groq).toHaveBeenCalledTimes(1);
+    controller.abort();
+
+    await expect(service.transcribe(clip)).resolves.toMatchObject({ rawText: "fallback" });
+    if (completion === "success") resolveOld(result("cancelled primary"));
+    else rejectOld(new RequestTimeoutError(GROQ_TIMEOUT));
+    expect(await old).toBeInstanceOf(TranscriptionCancelledError);
+
+    await expect(service.transcribe(clip)).resolves.toMatchObject({ rawText: "fallback" });
+    expect(groq).toHaveBeenCalledTimes(2);
+    expect(openrouter).toHaveBeenCalledTimes(2);
+  });
+
+  it("user cancellation wins when it races the provider deadline", async () => {
+    const groq = vi.fn<Transcribe>().mockImplementationOnce(stalled()).mockResolvedValue(result("primary"));
+    const openrouter = vi.fn<Transcribe>().mockResolvedValue(result("fallback"));
+    const { service } = setup(groq, openrouter);
+    const controller = new AbortController();
+    const pending = service.transcribe(clip, { signal: controller.signal, deadlineAt: Date.now() + 30_000 }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(1);
+
+    // Run the provider deadline and user cancellation before the rejection continuation runs.
+    vi.advanceTimersByTime(19_999);
+    controller.abort();
+    expect(await pending).toBeInstanceOf(TranscriptionCancelledError);
+
+    await expect(service.transcribe(clip)).resolves.toMatchObject({ rawText: "primary" });
+    expect(openrouter).not.toHaveBeenCalled();
+  });
 });
 
 describe("a cooled provider moves to the end of the chain", () => {
@@ -258,6 +315,21 @@ describe("a cooled provider moves to the end of the chain", () => {
 });
 
 describe("the cooldown ends after two minutes", () => {
+  it("clears a live cooldown when the provider succeeds with failover off", async () => {
+    const groq = vi.fn<Transcribe>().mockImplementationOnce(timeout()).mockResolvedValue(result("primary"));
+    const openrouter = vi.fn<Transcribe>().mockResolvedValue(result("fallback"));
+    const { settings, service } = setup(groq, openrouter);
+
+    await service.transcribe(clip);
+    settings.failoverEnabled = false;
+    await expect(service.transcribe(clip)).resolves.toMatchObject({ rawText: "primary" });
+    settings.failoverEnabled = true;
+
+    await expect(service.transcribe(clip)).resolves.toMatchObject({ rawText: "primary" });
+    expect(groq).toHaveBeenCalledTimes(3);
+    expect(openrouter).toHaveBeenCalledTimes(1);
+  });
+
   it("tries the primary first again once two minutes have passed", async () => {
     const groq = vi.fn<Transcribe>().mockImplementationOnce(timeout()).mockResolvedValue(result("primary"));
     const openrouter = vi.fn<Transcribe>().mockResolvedValue(result("fallback"));
