@@ -1,6 +1,5 @@
-import { app } from "electron";
-import { join } from "node:path";
-import { APP_DATA_DIR, HISTORY_LIMIT } from "@shared/defaults";
+import { dataPath } from "@main/dataPaths";
+import { HISTORY_LIMIT } from "@shared/defaults";
 import type { DictationEntry } from "@shared/types";
 import { readJsonFile, writeJsonFile } from "./base";
 
@@ -9,7 +8,7 @@ export class HistoryStore {
   private pendingMutation: Promise<void> = Promise.resolve();
   private cache: DictationEntry[] | null = null;
 
-  constructor(filePath = join(app.getPath("home"), APP_DATA_DIR, "history.json")) {
+  constructor(filePath = dataPath("history.json")) {
     this.filePath = filePath;
   }
 

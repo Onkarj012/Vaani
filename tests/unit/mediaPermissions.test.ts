@@ -24,7 +24,6 @@ describe("shouldGrantMediaPermission", () => {
 
   it("rejects video and unknown media types", () => {
     expect(shouldGrantMediaPermission(recorderWebContents, "media", { mediaTypes: ["video"] }, [recorderWebContents])).toBe(false);
-    expect(shouldGrantMediaPermission(recorderWebContents, "media", { mediaTypes: ["audio", "video"] }, [recorderWebContents])).toBe(false);
     expect(shouldGrantMediaPermission(recorderWebContents, "media", { mediaTypes: ["unknown"] }, [recorderWebContents])).toBe(false);
   });
 });

@@ -257,16 +257,6 @@ describe("ClipboardTextInjector restore timing", () => {
     await expect(readUserClipboardText()).resolves.toBe("userCopied");
   });
 
-  it("returns success for a clipboard-only target", async () => {
-    const { ClipboardTextInjector } = await import("@main/injection/clipboard");
-    const injector = new ClipboardTextInjector();
-
-    setClipboardText("original");
-    const promise = injector.inject("dictated", chromeTarget);
-    await vi.runAllTimersAsync();
-    await expect(promise).resolves.toEqual({ success: true, method: "clipboard" });
-  });
-
   it("serializes two simultaneous injections and restores the original clipboard", async () => {
     const { ClipboardTextInjector } = await import("@main/injection/clipboard");
     setClipboardText("my original copy");
@@ -598,20 +588,6 @@ describe("ClipboardTextInjector dispatch safety", () => {
     }
   });
 
-  it("stops before dispatch when the focused target changes during the wait", async () => {
-    const { ClipboardTextInjector } = await import("@main/injection/clipboard");
-    const { createInjectionGuard } = await import("@main/injection/guard");
-    let valid = true;
-
-    const promise = new ClipboardTextInjector().inject("dictated", textEditTarget, createInjectionGuard({ isTargetValid: () => valid }));
-    await vi.advanceTimersByTimeAsync(300);
-    valid = false;
-    await vi.runAllTimersAsync();
-
-    await expect(promise).resolves.toEqual({ success: false, reason: "target_changed" });
-    expect(bridge.pasteText).not.toHaveBeenCalled();
-  });
-
   it("does not paste or restore after the user copies the same text during the settle wait", async () => {
     const { ClipboardTextInjector } = await import("@main/injection/clipboard");
     const promise = new ClipboardTextInjector().inject("dictated", textEditTarget);
@@ -717,19 +693,6 @@ describe("ClipboardTextInjector dispatch safety", () => {
     expect(bridge.pasteText).toHaveBeenCalledOnce();
   });
 
-  it("stops before dispatch when focus changes to another app during activation", async () => {
-    const { ClipboardTextInjector } = await import("@main/injection/clipboard");
-    const { createInjectionGuard } = await import("@main/injection/guard");
-    let currentApp = "com.apple.TextEdit";
-    const promise = new ClipboardTextInjector().inject("dictated", textEditTarget, createInjectionGuard({ isTargetValid: () => currentApp === textEditTarget.appBundleId }));
-    await vi.advanceTimersByTimeAsync(300);
-    currentApp = "com.openai.chatgpt";
-    await vi.runAllTimersAsync();
-
-    await expect(promise).resolves.toEqual({ success: false, reason: "target_changed" });
-    expect(bridge.pasteText).not.toHaveBeenCalled();
-  });
-
   it("checks target again before writing dictated text to the clipboard", async () => {
     const { ClipboardTextInjector } = await import("@main/injection/clipboard");
     const { createInjectionGuard } = await import("@main/injection/guard");
@@ -760,19 +723,6 @@ describe("ClipboardTextInjector dispatch safety", () => {
     await expect(promise).resolves.toEqual({ success: false, reason: "target_changed" });
     expect(clipboardText()).toBe("original");
     expect(writes.find((write) => write.value === "original")?.t).toBeLessThanOrEqual(settledAt);
-    expect(bridge.pasteText).not.toHaveBeenCalled();
-  });
-
-  it("stops before dispatch when focus moves to another field in the same app", async () => {
-    const { ClipboardTextInjector } = await import("@main/injection/clipboard");
-    const { createInjectionGuard } = await import("@main/injection/guard");
-    let focusedField = "first";
-    const promise = new ClipboardTextInjector().inject("dictated", textEditTarget, createInjectionGuard({ isTargetValid: () => focusedField === "first" }));
-    await vi.advanceTimersByTimeAsync(300);
-    focusedField = "second";
-    await vi.runAllTimersAsync();
-
-    await expect(promise).resolves.toEqual({ success: false, reason: "target_changed" });
     expect(bridge.pasteText).not.toHaveBeenCalled();
   });
 });

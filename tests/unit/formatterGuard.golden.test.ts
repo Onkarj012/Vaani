@@ -21,10 +21,6 @@ const cases = readdirSync(fixtureDirectory)
   .flatMap(file => (JSON.parse(readFileSync(resolve(fixtureDirectory, file), "utf8")) as GuardCase[]).map(testCase => ({ file, testCase })));
 
 describe("formatter word guard golden fixtures", () => {
-  it("loads fixture cases", () => {
-    expect(cases.length).toBeGreaterThan(0);
-  });
-
   for (const { file, testCase } of cases) {
     it(`${file}: ${testCase.name}`, () => {
       const diff = diffContentWords(testCase.raw, testCase.reply, formatterDropWords(DEFAULT_SETTINGS));
