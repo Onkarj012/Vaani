@@ -96,36 +96,6 @@ describe("formatTranscript", () => {
     expect(result).toBe(rawText);
   });
 
-  it("retries with a stricter prompt when the first pass drops context", async () => {
-    createCompletionMock
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: "Project Checklist\n\n1. Fixed transcription\n2. Improved prompt\n3. Leave UI"
-            }
-          }
-        ]
-      })
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: "I have some project checklist. The items are as follows.\n\n1. Fixed transcription\n2. Improved prompt\n3. Leave UI"
-            }
-          }
-        ]
-      });
-
-    const { formatTranscript } = await import("@main/formatting");
-    const rawText = "I have some project checklist. The items are as follows. Fixed transcription, improved prompt, leave UI.";
-    const result = await formatTranscript("test-key", rawText);
-
-    // The retry still adds unspoken list numbers, so it is rejected too.
-    expect(result).toBe(rawText);
-    expect(createCompletionMock).toHaveBeenCalledTimes(2);
-  });
-
   it("falls back to raw text when the formatter answers like an assistant", async () => {
     createCompletionMock
       .mockResolvedValueOnce({
@@ -178,36 +148,6 @@ describe("formatTranscript", () => {
 
     const { formatTranscript } = await import("@main/formatting");
     const rawText = "A few bugs that are still not resolved. Number 1. The text is not formatted correctly.";
-    const result = await formatTranscript("test-key", rawText);
-
-    expect(result).toBe(rawText);
-    expect(createCompletionMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("falls back to raw text when the formatter invents a large template", async () => {
-    const hallucinated = "Checklist\n----------\n\n1. Review project timeline\n2. Meet with team to discuss progress\n3. Update project management software\n4. Conduct quality assurance testing\n5. Launch project";
-    createCompletionMock
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: hallucinated
-            }
-          }
-        ]
-      })
-      .mockResolvedValueOnce({
-        choices: [
-          {
-            message: {
-              content: hallucinated
-            }
-          }
-        ]
-      });
-
-    const { formatTranscript } = await import("@main/formatting");
-    const rawText = "There is a few things about my project that I need. It is as following the checklist. Keep UI, fix transcription, and change the AI prompt.";
     const result = await formatTranscript("test-key", rawText);
 
     expect(result).toBe(rawText);

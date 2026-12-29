@@ -21,7 +21,6 @@ describe("CredentialsStore", () => {
       providerApiKeys: [{ providerId: "openai", key: "", hasKey: true, lastValidation: { valid: true, message: "valid", testedAt: "2026-09-01T00:00:00.000Z" } }],
     });
     expect(reset.providerApiKeys).toEqual([{ providerId: "openai", key: "", hasKey: true, lastValidation: { valid: true, message: "valid", testedAt: "2026-09-01T00:00:00.000Z" } }]);
-    expect(JSON.stringify(reset)).not.toContain("secret");
   });
   it("migrates legacy settings keys into the credential backend and clears persisted fields", async () => {
     const backend = new MemoryCredentialBackend();

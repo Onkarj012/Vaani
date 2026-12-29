@@ -4,7 +4,7 @@ import { nativeBridge } from "./nativeBridge";
 import { appendFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { tmpdir } from "node:os";
+import { startupLogPath } from "@main/dataPaths";
 
 declare const OVERLAY_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const OVERLAY_WINDOW_VITE_NAME: string;
@@ -12,7 +12,7 @@ declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
 
 const _dir = dirname(fileURLToPath(import.meta.url));
-const logPath = join(tmpdir(), "vaani-startup.log");
+const logPath = startupLogPath();
 
 const CAPSULE_BOTTOM_MARGIN = 16;
 // Non-prompt: fits the recording waveform pill (9 bars × 5px + padding)

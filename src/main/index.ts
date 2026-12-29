@@ -3,7 +3,6 @@ import { autoUpdater } from "electron-updater";
 import { appendFileSync, existsSync, renameSync } from "node:fs";
 import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import { dirname, join } from "node:path";
-import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { MacOSPermissionState, PermissionStatus, UpdateNotificationPayload } from "@shared/types";
 import { DictationService } from "./dictation";
@@ -27,7 +26,7 @@ import { getProviderRegistry } from "./providers";
 import { loadWhisperModel } from "./providers/local/whisperCpp";
 import { error } from "@main/log";
 import { shouldGrantMediaPermission, shouldGrantMediaPermissionCheck } from "./mediaPermissions";
-import { APP_DATA_DIR } from "@shared/defaults";
+import { dataPath, startupLogPath, isTestBuild } from "./dataPaths";
 import { RecoveryLifecycleCoordinator } from "./recoveryLifecycle";
 import { subscribeNativeLoadFailure } from "./nativeBridge";
 import { consumeRestoredRecoveryNotice } from "./recoveryStartup";
@@ -39,7 +38,7 @@ setDefaultAutoSelectFamilyAttemptTimeout(2_000);
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const mutableApp = app as typeof app & { isQuitting?: boolean };
-const logPath = join(tmpdir(), "vaani-startup.log");
+const logPath = startupLogPath();
 const MAIN_RENDERER_READY_TIMEOUT_MS = 5_000;
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
@@ -384,7 +383,7 @@ async function bootstrap(): Promise<void> {
   const home = app.getPath("home");
   const oldDir = join(home, ".claude_vaani");
   const newDir = join(home, ".vaani");
-  if (existsSync(oldDir) && !existsSync(newDir)) {
+  if (!isTestBuild() && existsSync(oldDir) && !existsSync(newDir)) {
     try { renameSync(oldDir, newDir); log("migration:data-dir"); } catch { /* best-effort */ }
   }
 
@@ -397,7 +396,7 @@ async function bootstrap(): Promise<void> {
     .then((closed) => { if (closed > 0) log("traces:closed-unfinished", { closed }); })
     .catch((err: unknown) => log("traces:close-unfinished-failed", { message: err instanceof Error ? err.message : String(err) }));
   const recovery = new RecoveryJournalStore();
-  const recoveryAudio = new EncryptedRecoveryAudioStore(recovery, undefined, join(home, APP_DATA_DIR, "recovery-audio"));
+  const recoveryAudio = new EncryptedRecoveryAudioStore(recovery, undefined, dataPath("recovery-audio"));
   recoveryJournal = recovery;
   await settings.init();
   if (isRecoveryEnabled()) {
@@ -624,7 +623,7 @@ async function bootstrap(): Promise<void> {
       }
       if ("offlineMode" in patch) trayController.setOfflineMode(patch.offlineMode === "always-offline");
       if ("localWhisperModel" in patch && patch.localWhisperModel) {
-        const modelsDir = join(homedir(), ".vaani", "models");
+        const modelsDir = dataPath("models");
         try {
           assertValidWhisperModelName(patch.localWhisperModel);
           const ok = loadWhisperModel(join(modelsDir, `ggml-${patch.localWhisperModel}.bin`));
@@ -699,6 +698,9 @@ process.on("uncaughtException", (error) => {
 process.on("unhandledRejection", (reason) => {
   log("unhandledRejection", { reason: String(reason) });
 });
+
+// The lock lives in userData, so a test copy needs its own before asking for it.
+if (isTestBuild()) app.setPath("userData", dataPath("electron"));
 
 const hasLock = app.requestSingleInstanceLock();
 if (!hasLock) { log("second-instance:exit"); app.quit(); }

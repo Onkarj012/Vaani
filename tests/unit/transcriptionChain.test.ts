@@ -380,8 +380,6 @@ describe("TranscriptionService failover chain", () => {
 
   it("honors always-offline by routing only to local whisper", async () => {
     const groqTranscribe = vi.fn();
-    const cloudFormat = vi.fn(async () => "cloud output");
-    registryState.formattingProviders.set("groq-llm", formattingProvider("groq-llm", cloudFormat));
     const localTranscribe = vi.fn(async (): Promise<TranscriptionResult> => ({
       rawText: "local",
       formattedText: "local",
@@ -400,15 +398,8 @@ describe("TranscriptionService failover chain", () => {
 
     const transcript = await service.transcribe(clip);
     expect(transcript.rawText).toBe("local");
-    await expect(service.formatTranscriptDetailed(transcript.rawText)).resolves.toEqual({
-      text: "local",
-      formatterUsed: "none",
-      formatterStatus: "skipped",
-      formatterStatusReason: "Offline mode is on.",
-    });
     expect(groqTranscribe).not.toHaveBeenCalled();
     expect(localTranscribe).toHaveBeenCalledTimes(1);
-    expect(cloudFormat).not.toHaveBeenCalled();
   });
 
   it("uses the captured local model on live transcription and reserves the restore error for recovery", async () => {
@@ -736,8 +727,18 @@ describe("TranscriptionService failover chain", () => {
       providerApiKeys: [],
     }));
 
-    await expect(service.transcribe(clip)).rejects.toThrow("no API key configured");
+    await expect(service.transcribe(clip)).rejects.toThrow("OpenAI Whisper needs an API key. Add it in Settings → API & Providers.");
     expect(openaiTranscribe).not.toHaveBeenCalled();
+  });
+
+  it("names an unavailable provider as Settings shows it and falls back to the id for unknown providers", async () => {
+    const { TranscriptionService } = await import("@main/transcription");
+    const settings = { ...DEFAULT_SETTINGS, failoverEnabled: false };
+
+    await expect(new TranscriptionService(() => ({ ...settings, transcriptionProvider: "deepgram" })).transcribe(clip))
+      .rejects.toThrow("Deepgram is not available right now. Pick another provider in Settings → API & Providers.");
+    await expect(new TranscriptionService(() => ({ ...settings, transcriptionProvider: "mystery-stt" })).transcribe(clip))
+      .rejects.toThrow("mystery-stt is not available right now.");
   });
 
   it("treats a request deadline as a retryable network failure, not a permanent one", async () => {

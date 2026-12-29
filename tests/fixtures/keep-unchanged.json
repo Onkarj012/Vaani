@@ -1,0 +1,65 @@
+{
+  "Saint, titles and short forms": [
+    "Where is St. Louis?",
+    "We drove from St. Louis to St. Paul.",
+    "Mount St. Helens is quiet.",
+    "I live at 21 St. John Road.",
+    "Vi behöver 3 st. M6-skruvar.",
+    "How is Dr. Smith?",
+    "Who won India vs. Australia?",
+    "Send it to John Jr. Is it ready?",
+    "No. 5 is ready.",
+    "Send it to Mr. and Mrs. Rao.",
+    "Meet at 5 p.m. on Friday.",
+    "He lives in the U.S. and works there.",
+    "Use e.g. apples or i.e. fruit.",
+    "Bring pens, paper, etc. and come early."
+  ],
+  "Links, files and code names": [
+    "Open https://example.com/st. Then continue.",
+    "Go to https://example.com/a?b=c&d=e now.",
+    "Email first.last@example.com today.",
+    "Edit src/main/dictation.ts first.",
+    "Send it to Node.js users.",
+    "The iPhone and macOS apps work.",
+    "C++ and C# are languages.",
+    "A/B test the page.",
+    "The file is .env.local here."
+  ],
+  "Numbers and times": [
+    "Version 1.2.0 is out.",
+    "The total is 3.14 today.",
+    "It costs $10.50 now.",
+    "We met at 5:30 today.",
+    "One of us is right.",
+    "I have one more thing."
+  ],
+  "Repeats that are meant": [
+    "I had had enough.",
+    "That that is wrong.",
+    "It was very, very good.",
+    "Yes, yes, I know."
+  ],
+  "Meaning": [
+    "I do not want it.",
+    "We don't ship on Friday.",
+    "Never delete the backup.",
+    "He can't come, but she can.",
+    "I'll check the boys' room."
+  ],
+  "Words that look like fillers or commands": [
+    "The umbrella is wet.",
+    "Add a new line of code.",
+    "Start a new paragraph here.",
+    "Pre- and post-paid plans work.",
+    "Uh-huh, that works.",
+    "Mm-hmm, that is fine.",
+    "Uh-oh, it broke."
+  ],
+  "Hinglish and Hindi": [
+    "Kal office nahi jaana hai.",
+    "Mera naam Onkar hai.",
+    "घर घर जाओ.",
+    "मैं कल आऊँगा।"
+  ]
+}

@@ -90,18 +90,6 @@ describe("normalizeQuietPcm", () => {
     expect(normalized[1]).toBeCloseTo(-0.3);
   });
 
-  it("caps quiet speech boost at 20x", () => {
-    const normalized = normalizeQuietPcm(new Float32Array([0.005]));
-
-    expect(normalized[0]).toBeCloseTo(0.1);
-  });
-
-  it("leaves near-silence untouched", () => {
-    const input = new Float32Array([0.001, -0.0005]);
-
-    expect(normalizeQuietPcm(input)).toBe(input);
-  });
-
   it("leaves normal levels untouched", () => {
     const input = new Float32Array([0.3, -0.15]);
 

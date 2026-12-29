@@ -4,7 +4,7 @@ import { debug, error } from "@main/log";
 import { buildTranscriptionPrompt, normalizeWhisperLanguage, resolveReportedLanguage } from "@main/providers/language";
 import { validateBearerEndpoint } from "../validation";
 import { createWavBuffer } from "@main/providers/shared/audioUtils";
-import { runWithDeadline } from "@main/cancellation";
+import { RequestTimeoutError, runWithDeadline } from "@main/cancellation";
 import { defaultModelFor, providerModels } from "@shared/modelList";
 
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
@@ -69,7 +69,7 @@ export const GroqSttProvider: TranscriptionProvider = {
       if (!response.ok) throw new Error(`Groq API request failed with status ${response.status}.`);
       return await response.json() as GroqVerboseReply;
     }).catch((err: unknown) => {
-      if (err instanceof Error && err.message === "Request timed out.") throw new Error("Groq did not answer in time.");
+      if (err instanceof RequestTimeoutError) throw new RequestTimeoutError("Groq did not answer in time.");
       throw err;
     });
 
