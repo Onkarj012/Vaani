@@ -1,6 +1,6 @@
 import { app, clipboard, ipcMain, shell, systemPreferences } from "electron";
 import { isAbsolute, join, normalize } from "node:path";
-import { homedir } from "node:os";
+import { dataPath } from "@main/dataPaths";
 import { autoUpdater } from "electron-updater";
 import { IpcChannel } from "@shared/ipc";
 import { assertValidWhisperModelName } from "@shared/whisperModels";
@@ -984,7 +984,7 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
   // Local Whisper model management
   ipcMain.handle(IpcChannel.WhisperListModels, (event) => {
     requireAllowedSender(event, [mainWindow]);
-    const modelsDir = join(homedir(), ".vaani", "models");
+    const modelsDir = dataPath("models");
     return listDownloadedModels(modelsDir);
   });
 
@@ -992,7 +992,7 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
     requireAllowedSender(event, [mainWindow]);
     if (!isBoundedString(modelName, MAX_ID_LENGTH, false)) throw new Error("Invalid IPC payload");
     assertValidWhisperModelName(modelName);
-    const modelsDir = join(homedir(), ".vaani", "models");
+    const modelsDir = dataPath("models");
     const modelPath = join(modelsDir, `ggml-${modelName}.bin`);
     return loadWhisperModel(modelPath);
   });

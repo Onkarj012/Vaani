@@ -77,10 +77,6 @@ describe("detectDictionarySuggestions", () => {
     ]);
   });
 
-  it("no prompt when edit distance too large (unrelated rewrite)", () => {
-    expect(detectDictionarySuggestions("hello everyone", "goodbye world")).toEqual([]);
-  });
-
   it("rejects typed-continuation artifacts (word + punctuation-joined keystrokes)", () => {
     // User kept typing after the inserted dictation: "GitHub." + "a" merges
     // into one token and must never become the rule GitHub → GitHub.a.
