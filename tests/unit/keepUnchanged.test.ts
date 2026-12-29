@@ -25,9 +25,15 @@ describe("text that cleanup must not change", () => {
   }
 });
 
-// These sentences are changed today and should not be. When a fix makes one fail here, move it to keep-unchanged.json.
-describe("text that cleanup still changes by mistake", () => {
-  it.each(readFixture<{ text: string; today: string }[]>("keep-unchanged-known-bugs"))("$text", ({ text, today }) => {
-    expect(afterModel(removeSpeechNoise(text))).toBe(today);
+// The rules that leave abbreviations and "Uh-huh" alone must not switch off the normal cleanup next to them.
+describe("text that cleanup must still fix", () => {
+  it.each([
+    ["it works. and it is fast", "It works. And it is fast."],
+    ["ask Dr. smith", "Ask Dr. Smith."],
+    ["we picked plan b. then we left", "We picked plan b. Then we left."],
+    ["uh, I think so", "I think so."],
+    ["that works , thanks .", "That works, thanks."],
+  ])("%s", (spoken, written) => {
+    expect(afterModel(removeSpeechNoise(spoken))).toBe(written);
   });
 });
