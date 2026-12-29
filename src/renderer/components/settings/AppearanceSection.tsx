@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { Segmented } from "@renderer/components/ui/Segmented";
 import { Toggle } from "@renderer/components/ui/toggle";
 import { Group, Row, type SectionComponentProps } from "./SettingsRows";
+import WaveformPicker from "./WaveformPicker";
 
 const accents = [
   { color: "#7575c8", label: "Indigo" },
@@ -92,6 +93,13 @@ export default function AppearanceSection({
           ))}
         </div>
       </Row>
+      <Group title="Capsule waveform">
+        <WaveformPicker
+          value={c.settings.waveformStyle}
+          color={c.settings.accentColor}
+          onChange={(waveformStyle) => void c.updateSettings({ waveformStyle })}
+        />
+      </Group>
       <Group title="Home">
         <Row
           title="How to dictate card"

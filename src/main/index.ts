@@ -463,6 +463,7 @@ async function bootstrap(): Promise<void> {
   overlayController.setTheme("aurora");
   overlayController.setColorMode(initSettings.colorMode ?? "light");
   if (initSettings.accentColor) overlayController.setAccentColor(initSettings.accentColor);
+  overlayController.setWaveformStyle(initSettings.waveformStyle);
   overlayController.setCapsuleStyle({
     borderWidth: initSettings.capsuleBorderWidth,
     barRadius: initSettings.capsuleBarRadius,
@@ -603,6 +604,7 @@ async function bootstrap(): Promise<void> {
       if ("theme" in patch) overlayController?.setTheme("aurora");
       if ("colorMode" in patch && patch.colorMode) overlayController?.setColorMode(patch.colorMode);
       if ("accentColor" in patch && patch.accentColor) overlayController?.setAccentColor(patch.accentColor);
+      if (patch.waveformStyle) overlayController?.setWaveformStyle(patch.waveformStyle);
       if ("capsuleBorderWidth" in patch || "capsuleBarRadius" in patch || "capsuleCornerRadius" in patch) {
         overlayController?.setCapsuleStyle({
           borderWidth: patch.capsuleBorderWidth,

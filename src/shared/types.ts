@@ -1,3 +1,4 @@
+import type { WaveformStyle } from "./waveform";
 import type { RecoveryReadiness } from "./recoveryReadiness";
 import type { DictionarySuggestion } from "./dictionarySuggestions";
 import type { RecoveryEntryView, RecoveryInsertionTerminalOutcome, RecoveryRestoredNotice, RecoveryStorageUsage } from "./recovery";
@@ -460,6 +461,7 @@ export interface Settings {
   theme: "aurora";
   colorMode: "light" | "dark";
   accentColor: string;
+  waveformStyle: WaveformStyle;
   launchAtLogin: boolean;
   showInDock: boolean;
   minClipDuration: number;

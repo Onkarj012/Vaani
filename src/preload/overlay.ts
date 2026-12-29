@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { WaveformStyle } from '@shared/waveform'
 import type { OverlayPrompt, OverlayPromptReply, OverlayPromptResult, OverlayStatus } from '@shared/types'
 
 const OVERLAY_CHANNELS = [
@@ -6,6 +7,7 @@ const OVERLAY_CHANNELS = [
   'capsule:set-lang',
   'capsule:update-level',
   'capsule:set-accent',
+  'capsule:set-waveform',
   'capsule:set-status',
   'capsule:show-prompt',
   'capsule:hide-expanded',
@@ -26,6 +28,9 @@ contextBridge.exposeInMainWorld('capsuleBridge', {
   },
   onAccent: (cb: (color: string) => void) => {
     ipcRenderer.on('capsule:set-accent', (_e, c: string) => cb(c))
+  },
+  onWaveform: (cb: (style: WaveformStyle) => void) => {
+    ipcRenderer.on('capsule:set-waveform', (_e, style: WaveformStyle) => cb(style))
   },
   onStatus: (cb: (status: OverlayStatus | null) => void) => {
     ipcRenderer.on('capsule:set-status', (_e, status: OverlayStatus | null) => cb(status))

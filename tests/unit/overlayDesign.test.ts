@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { levelFromRms } from "@shared/audioLevel";
 import { dictionaryEditError, isOverlayPromptReply, normalizeSnippetTrigger, overlayErrorTitle, snippetEditError } from "@shared/overlayPrompt";
 import { PausableTimer } from "@main/pausableTimer";
-import { LevelHistory, RIBBON_HEIGHT, accentInk, ribbonBars } from "@renderer/overlay/ribbon";
+import { LevelHistory, WAVE_HEIGHT, accentInk, ribbonBars } from "@renderer/overlay/waveforms";
 
 describe("levelFromRms", () => {
   it("maps -54 dB and below to 0 and -6 dB and above to 1", () => {
@@ -29,7 +29,7 @@ describe("ribbon waveform", () => {
     expect(heights[12]).toBeLessThan(heights[6] ?? 0);
     for (const height of heights) {
       expect(height).toBeGreaterThanOrEqual(3);
-      expect(height).toBeLessThanOrEqual(RIBBON_HEIGHT);
+      expect(height).toBeLessThanOrEqual(WAVE_HEIGHT);
     }
   });
 

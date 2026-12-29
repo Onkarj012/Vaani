@@ -129,7 +129,7 @@ export function useSettingsPanelState(onClose: () => void) {
       hotkey: `${ui.settings.primaryHotkey} ${ui.settings.pasteLatestHotkey} dictate shortcut paste latest cancel dictation escape fn`,
       injection:
         "insertion auto accessibility API copy only paste mode animated instant",
-      appearance: `${ui.settings.accentColor} theme light dark accent indigo pink teal amber home dictate card setup checklist`,
+      appearance: `${ui.settings.accentColor} theme light dark accent indigo pink teal amber capsule waveform classic ribbon scroll line dots orb home dictate card setup checklist`,
       data: "data dictations stored oldest entry export history clear history reset all settings",
     };
     return settingsSections.filter((item) =>

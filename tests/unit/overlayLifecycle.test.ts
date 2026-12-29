@@ -90,6 +90,26 @@ describe("OverlayController lifecycle characterization", () => {
     expect(win.webContents.send).toHaveBeenCalledWith("capsule:set-mode", "recording");
   });
 
+  it("sends the saved accent and waveform once the overlay is ready, and later changes live", async () => {
+    const { OverlayController } = await import("@main/overlay");
+    const controller = new OverlayController();
+    // Pink used to be skipped as "the default", so the capsule stayed indigo.
+    controller.setAccentColor("#FF006E");
+    controller.setWaveformStyle("dots");
+    controller.setRecording("s1");
+    await Promise.resolve();
+    await Promise.resolve();
+    const win = windows[0];
+    if (!win) throw new Error("Expected overlay window.");
+    win.webContents.ipc.handlers.get("capsule:ready")?.();
+
+    expect(win.webContents.send).toHaveBeenCalledWith("capsule:set-accent", "#FF006E");
+    expect(win.webContents.send).toHaveBeenCalledWith("capsule:set-waveform", "dots");
+
+    controller.setWaveformStyle("orb");
+    expect(win.webContents.send).toHaveBeenLastCalledWith("capsule:set-waveform", "orb");
+  });
+
   it("clears a pending delayed hide when destroyed", async () => {
     const { OverlayController } = await import("@main/overlay");
     const controller = new OverlayController();

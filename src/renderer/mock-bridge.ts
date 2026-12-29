@@ -33,7 +33,10 @@ const samples: [string, string, string, string][] = [
     "Vaani 2.0: pick Haiku as the default formatter after the bake-off and keep whisper.cpp small as the offline fallback."],
 ];
 
-const history: DictationEntry[] = Array.from({ length: 30 }, (_, i) => {
+// ?empty shows a new install with no data.
+const empty = themeParam.has("empty");
+
+const history: DictationEntry[] = Array.from({ length: empty ? 0 : 30 }, (_, i) => {
   const [appBundleId, appName, rawText, cleanedText] = samples[i % samples.length]!;
   return {
     id: `e${i}`,
@@ -83,14 +86,14 @@ let settings: Settings = {
     { id: "p-slack", name: "Slack", appBundleIds: ["com.tinyspeck.slackmacgap"], language: "en", stylePreset: "casual", autoSubmit: false },
     { id: "p-code", name: "VS Code", appBundleIds: ["com.microsoft.VSCode"], stylePreset: "developer" },
   ],
-  customCorrections: [
+  customCorrections: empty ? [] : [
     { spoken: "razor pay", written: "Razorpay", source: "auto-suggested", enabled: true, hitCount: 41 },
     { spoken: "web hook", written: "webhook", source: "manual", enabled: true, hitCount: 28 },
     { spoken: "cap gemini", written: "Capgemini", source: "auto-suggested", enabled: true, hitCount: 12 },
     { spoken: "whisper c p p", written: "whisper.cpp", source: "manual", enabled: true, hitCount: 9 },
     { spoken: "grok", written: "Groq", source: "manual", enabled: false, hitCount: 2 },
   ],
-  snippets: [
+  snippets: empty ? [] : [
     { trigger: "sig", content: "Best,\nOnkar Jadhav" },
     { trigger: "email", content: "onkar@example.com" },
     { trigger: "standup", content: "Yesterday: …\nToday: …\nBlockers: none.", appProfileIds: ["p-slack"] },

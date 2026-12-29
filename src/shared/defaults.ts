@@ -26,6 +26,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: "aurora",
   colorMode: "dark",
   accentColor: "#7C3AED",
+  waveformStyle: "ribbon",
   launchAtLogin: false,
   showInDock: true,
   minClipDuration: 0.5,

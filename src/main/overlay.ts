@@ -1,6 +1,8 @@
 import { app, BrowserWindow, screen } from "electron";
 import type { Rectangle } from "electron";
 import type { DictationInsertionOutcome, DictationRejectionReason, DictionaryPromptValues, OverlayPrompt, OverlayPromptResult, OverlayStatus, SnippetPromptValues } from "@shared/types";
+import { DEFAULT_SETTINGS } from "@shared/defaults";
+import type { WaveformStyle } from "@shared/waveform";
 import { dictionaryEditError, isOverlayPromptReply, normalizeSnippetTrigger, snippetEditError } from "@shared/overlayPrompt";
 import { nativeBridge } from "./nativeBridge";
 import { PausableTimer } from "./pausableTimer";
@@ -65,7 +67,8 @@ export class OverlayController {
   private handsFree = false;
   private paused = false;
   private sessionId: string | null = null;
-  private accentColor = "#FF006E";
+  private accentColor: string | null = null;
+  private waveformStyle: WaveformStyle = DEFAULT_SETTINGS.waveformStyle;
   // ── Public setters ────────────────────────────────────────────────────────
 
   getWindow(): BrowserWindow | null {
@@ -81,6 +84,11 @@ export class OverlayController {
     if (this.window && !this.window.isDestroyed()) {
       this.window.webContents.send("capsule:set-accent", color);
     }
+  }
+
+  setWaveformStyle(style: WaveformStyle): void {
+    this.waveformStyle = style;
+    this.getWindow()?.webContents.send("capsule:set-waveform", style);
   }
 
   setCapsuleStyle(_opts: { borderWidth?: number; barRadius?: number; cornerRadius?: number }): void {
@@ -799,9 +807,8 @@ export class OverlayController {
       this.clearLoadTimeout();
       this.loadReady = true;
       if (this.handsFree || this.paused) this.sendHandsFreeState();
-      if (this.accentColor !== "#FF006E") {
-        this.window?.webContents.send("capsule:set-accent", this.accentColor);
-      }
+      if (this.accentColor) this.window?.webContents.send("capsule:set-accent", this.accentColor);
+      this.window?.webContents.send("capsule:set-waveform", this.waveformStyle);
       // Retry mode update multiple times to ensure it arrives after HMR listener setup
       if (this.pendingMode) {
         this.tryUpdateMode(this.pendingMode);

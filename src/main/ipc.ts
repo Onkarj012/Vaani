@@ -7,6 +7,7 @@ import { assertValidWhisperModelName } from "@shared/whisperModels";
 import { defaultModelFor } from "@shared/modelList";
 import { isCanonicalHotkey } from "@shared/hotkeys";
 import { MAX_AUDIO_DURATION_SECONDS } from "@shared/defaults";
+import { WAVEFORM_STYLES } from "@shared/waveform";
 import type { DictionarySuggestion } from "@shared/dictionarySuggestions";
 import type {
   AudioVisualFrame,
@@ -219,6 +220,7 @@ const SETTINGS_VALIDATORS: { [K in keyof Required<Settings>]: (value: unknown) =
   theme: (value) => value === "aurora",
   colorMode: (value) => isOneOf(value, ["light", "dark"]),
   accentColor: (value) => typeof value === "string" && /^#[0-9A-Fa-f]{6}$/.test(value),
+  waveformStyle: (value) => isOneOf(value, WAVEFORM_STYLES),
   launchAtLogin: (value) => typeof value === "boolean",
   showInDock: (value) => typeof value === "boolean",
   minClipDuration: (value) => isFiniteNumberInRange(value, 0, 60),

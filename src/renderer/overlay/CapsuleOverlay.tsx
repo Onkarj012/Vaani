@@ -4,13 +4,15 @@ import { ArrowUp, BookOpen, Check, ChevronRight, Layers, Pause, Play, X } from '
 import type { OverlayPrompt, OverlayPromptReply, OverlayPromptResult, OverlayStatus } from '@shared/types'
 import { dictionaryEditError, normalizeSnippetTrigger, overlayErrorTitle, snippetEditError } from '@shared/overlayPrompt'
 import { focusMountedPrompt, nextCountdown, nextPromptFocusIndex, overlayPromptKeyAction } from './overlayPrompt'
-import { LevelHistory, RIBBON_HEIGHT, RIBBON_WIDTH, accentInk, ribbonBars } from './ribbon'
+import type { WaveformStyle } from '@shared/waveform'
+import { LevelHistory, WAVE_HEIGHT, WAVE_WIDTH, accentInk, drawWave, prepareWaveCanvas } from './waveforms'
 
 interface CapsuleBridge {
   onMode: (cb: (mode: string) => void) => void
   onLanguage: (cb: (language: string) => void) => void
   onLevel: (cb: (level: number) => void) => void
   onAccent: (cb: (color: string) => void) => void
+  onWaveform: (cb: (style: WaveformStyle) => void) => void
   onStatus: (cb: (status: OverlayStatus | null) => void) => void
   onHandsFree: (cb: (on: boolean) => void) => void
   onPaused: (cb: (on: boolean) => void) => void
@@ -63,22 +65,15 @@ function editError(view: PromptView): string | null {
     : snippetEditError({ trigger: view.first, text: view.second })
 }
 
-// Live ribbon waveform on a canvas. Reads the level from a ref so IPC frames never re-render React.
-function Ribbon({ levelRef, mode, accent }: { levelRef: RefObject<number>; mode: 'live' | 'paused' | 'settle'; accent: string }) {
+// Live waveform on a canvas. Reads the level from a ref so IPC frames never re-render React.
+function Waveform({ levelRef, mode, accent, waveStyle }: { levelRef: RefObject<number>; mode: 'live' | 'paused' | 'settle'; accent: string; waveStyle: WaveformStyle }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const modeRef = useRef(mode)
-  const accentRef = useRef(accent)
-  modeRef.current = mode
-  accentRef.current = accent
+  const latest = useRef({ mode, accent, waveStyle })
+  latest.current = { mode, accent, waveStyle }
 
   useEffect(() => {
-    const canvas = canvasRef.current
-    const ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx) return
-    const dpr = Math.min(2, window.devicePixelRatio || 1)
-    canvas.width = Math.round(RIBBON_WIDTH * dpr)
-    canvas.height = Math.round(RIBBON_HEIGHT * dpr)
-    ctx.scale(dpr, dpr)
+    const ctx = canvasRef.current && prepareWaveCanvas(canvasRef.current)
+    if (!ctx) return
     const history = new LevelHistory()
     let gain = 1
     let last = performance.now()
@@ -86,25 +81,17 @@ function Ribbon({ levelRef, mode, accent }: { levelRef: RefObject<number>; mode:
     const frame = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000)
       last = now
-      const m = modeRef.current
+      const { mode: m, accent: color, waveStyle: style } = latest.current
       history.step(m === 'live' ? levelRef.current ?? 0 : 0, dt)
       gain += ((m === 'live' ? 1 : 0) - gain) * (1 - Math.exp(-dt / (m === 'settle' ? 0.1 : 0.08)))
-      ctx.clearRect(0, 0, RIBBON_WIDTH, RIBBON_HEIGHT)
-      ctx.fillStyle = accentRef.current
-      for (const bar of ribbonBars((lag) => history.at(lag) * gain, now / 1000)) {
-        ctx.globalAlpha = Math.min(1, Math.max(0, bar.alpha))
-        ctx.beginPath()
-        ctx.roundRect(bar.x, (RIBBON_HEIGHT - bar.height) / 2, bar.width, bar.height, bar.width / 2)
-        ctx.fill()
-      }
-      ctx.globalAlpha = 1
+      drawWave(ctx, style, color, { level: history.level * gain, at: (lag) => history.at(lag) * gain, t: now / 1000 })
       raf = requestAnimationFrame(frame)
     }
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
   }, [levelRef])
 
-  return <canvas ref={canvasRef} className="wv" style={{ width: RIBBON_WIDTH, height: RIBBON_HEIGHT }} aria-hidden="true" />
+  return <canvas ref={canvasRef} className="wv" style={{ width: WAVE_WIDTH, height: WAVE_HEIGHT }} aria-hidden="true" />
 }
 
 // Dictionary or snippet card: suggestion, edit form, and countdown bar.
@@ -230,6 +217,7 @@ export default function CapsuleOverlay() {
   const [visual, setVisual] = useState<Visual>('pressed')
   const [visible, setVisible] = useState(false)
   const [accentColor, setAccentColor] = useState('#7575c8')
+  const [waveStyle, setWaveStyle] = useState<WaveformStyle>('ribbon')
   const [status, setStatus] = useState<OverlayStatus | null>(null)
   const [handsFree, setHandsFree] = useState(false)
   const [paused, setPaused] = useState(false)
@@ -313,6 +301,7 @@ export default function CapsuleOverlay() {
       if (Number.isFinite(level)) levelRef.current = Math.min(1, Math.max(0, level))
     })
     bridge.onAccent((color) => setAccentColor(color))
+    bridge.onWaveform((style) => setWaveStyle(style))
     bridge.onStatus((next) => setStatus(next))
     bridge.onHandsFree((on) => {
       if (on) sessionHandsFreeRef.current = true
@@ -510,7 +499,7 @@ export default function CapsuleOverlay() {
                 {paused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
               </button>
             )}
-            <Ribbon levelRef={levelRef} mode={visual === 'settle' ? 'settle' : paused ? 'paused' : 'live'} accent={accentColor} />
+            <Waveform waveStyle={waveStyle} levelRef={levelRef} mode={visual === 'settle' ? 'settle' : paused ? 'paused' : 'live'} accent={accentColor} />
             {handsFreeControls && (
               <button type="button" className="cb send" aria-label="Send" title="Send" onClick={() => window.capsuleBridge.sendSend(sessionId)}>
                 <ArrowUp size={13} strokeWidth={2.4} aria-hidden="true" />
