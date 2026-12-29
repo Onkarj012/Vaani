@@ -43,6 +43,7 @@ const api: VaaniAPI = {
   copyText: (text) => ipcRenderer.invoke(IpcChannel.CopyText, text),
   getSettings: () => ipcRenderer.invoke(IpcChannel.GetSettings),
   updateSettings: (patch) => ipcRenderer.invoke(IpcChannel.UpdateSettings, patch),
+  onSettingsChanged: (cb) => subscribe<void>(IpcChannel.SettingsChanged, cb),
   setHotkeyCapture: (active) => ipcRenderer.invoke(IpcChannel.SetHotkeyCapture, active),
   showDictionaryPrompt: (suggestions: DictionarySuggestion[]) => ipcRenderer.invoke(IpcChannel.ShowDictionaryPrompt, suggestions),
   purgeAutoSuggestedCorrections: () => ipcRenderer.invoke(IpcChannel.PurgeAutoSuggestedCorrections),

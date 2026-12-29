@@ -8,6 +8,9 @@ export const DEFAULT_FILLER_WORDS = [
 // Bumped when transcription defaults change. Existing visible provider choices are preserved.
 export const STT_DEFAULT_VERSION = 2;
 
+/** Longest spoken or written side of a dictionary rule, in characters. */
+export const MAX_CORRECTION_LENGTH = 40;
+
 export const DEFAULT_SETTINGS: Settings = {
   onboardingCompleted: false,
   groqApiKey: "",
@@ -26,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: "aurora",
   colorMode: "dark",
   accentColor: "#7C3AED",
+  waveformStyle: "ribbon",
   launchAtLogin: false,
   showInDock: true,
   minClipDuration: 0.5,

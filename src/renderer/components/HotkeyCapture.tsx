@@ -7,11 +7,19 @@ interface HotkeyCaptureProps {
   value: string;
   onChange: (human: string) => void;
   disabled?: boolean;
+  /** Start listening for keys as soon as the control appears. */
+  autoStart?: boolean;
 }
 
 const MOD_SYMBOL: Record<string, string> = {
   Cmd: "⌘", Ctrl: "⌃", Option: "⌥", Shift: "⇧",
   Command: "⌘", Alt: "⌥", Control: "⌃", Fn: "Fn",
+  Return: "↩", Space: "Space",
+}
+
+// Formats a stored hotkey as compact key labels.
+export function formatHotkeyLabel(value: string): string {
+  return value.split("+").map((part) => MOD_SYMBOL[part] ?? part).join("")
 };
 
 const MODIFIER_LABELS: Record<string, string> = {
@@ -24,7 +32,7 @@ function parseCombo(combo: string): string[] {
 
 const MODIFIER_KEYS = new Set(Object.keys(MODIFIER_LABELS));
 
-export function HotkeyCapture({ value, onChange, disabled }: HotkeyCaptureProps) {
+export function HotkeyCapture({ value, onChange, disabled, autoStart }: HotkeyCaptureProps) {
   const [capturing, setCapturing] = useState(false);
   const [preview, setPreview] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +58,9 @@ export function HotkeyCapture({ value, onChange, disabled }: HotkeyCaptureProps)
   }, [disabled]);
 
   useEffect(() => () => { void window.vaani.setHotkeyCapture(false); }, []);
+
+  // Settings mounts this after its own Change button, so capture starts without a second click.
+  useEffect(() => { if (autoStart) beginCapture(); }, [autoStart, beginCapture]);
 
   useEffect(() => {
     if (!capturing) return;
@@ -122,13 +133,13 @@ export function HotkeyCapture({ value, onChange, disabled }: HotkeyCaptureProps)
         aria-label={capturing ? "Listening for a shortcut. Press keys, or Escape to cancel." : `Shortcut: ${spokenHotkey(value)}. Press to change.`}
       >
         {capturing && preview.length === 0 ? (
-          <span className="label-meta text-[11px] text-accent">Press any key…</span>
+          <span className="label-meta text-[11px] text-accent-ink">Press any key…</span>
         ) : (
           // The button's label already says the keys in words, so VoiceOver skips the symbols.
           <KbdGroup aria-hidden="true">
             {displayParts.map((k, i) => (
               <span key={i} className="inline-flex items-center gap-1">
-                <Kbd className={cn(capturing && "border-accent bg-accent/10 text-accent")}>{MOD_SYMBOL[k] ?? k}</Kbd>
+                <Kbd className={cn(capturing && "border-accent bg-accent/10 text-accent-ink")}>{MOD_SYMBOL[k] ?? k}</Kbd>
                 {i < displayParts.length - 1 && <span className="text-[11px] text-faint">+</span>}
               </span>
             ))}

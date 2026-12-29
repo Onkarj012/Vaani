@@ -8,6 +8,7 @@ import type { MacOSPermissionState, PermissionStatus, UpdateNotificationPayload 
 import { DictationService } from "./dictation";
 import { HotkeyManager } from "./hotkeys";
 import { registerIpcHandlers } from "./ipc";
+import { registerSavedLaunchAtLogin, setLaunchAtLogin } from "./loginItem";
 import { OverlayController } from "./overlay";
 import { RecorderWindowController } from "./recorderWindow";
 import { CaptureBackendController, NativeCaptureService } from "./audio/nativeCapture";
@@ -399,6 +400,10 @@ async function bootstrap(): Promise<void> {
   const recoveryAudio = new EncryptedRecoveryAudioStore(recovery, undefined, dataPath("recovery-audio"));
   recoveryJournal = recovery;
   await settings.init();
+  registerSavedLaunchAtLogin(app, settings.get().launchAtLogin);
+  settings.setChangeListener(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcChannel.SettingsChanged);
+  });
   if (isRecoveryEnabled()) {
     setRecoveryRuntimeState("initializing");
     let recoveryUsable = true;
@@ -463,6 +468,7 @@ async function bootstrap(): Promise<void> {
   overlayController.setTheme("aurora");
   overlayController.setColorMode(initSettings.colorMode ?? "light");
   if (initSettings.accentColor) overlayController.setAccentColor(initSettings.accentColor);
+  overlayController.setWaveformStyle(initSettings.waveformStyle);
   overlayController.setCapsuleStyle({
     borderWidth: initSettings.capsuleBorderWidth,
     barRadius: initSettings.capsuleBarRadius,
@@ -603,6 +609,7 @@ async function bootstrap(): Promise<void> {
       if ("theme" in patch) overlayController?.setTheme("aurora");
       if ("colorMode" in patch && patch.colorMode) overlayController?.setColorMode(patch.colorMode);
       if ("accentColor" in patch && patch.accentColor) overlayController?.setAccentColor(patch.accentColor);
+      if (patch.waveformStyle) overlayController?.setWaveformStyle(patch.waveformStyle);
       if ("capsuleBorderWidth" in patch || "capsuleBarRadius" in patch || "capsuleCornerRadius" in patch) {
         overlayController?.setCapsuleStyle({
           borderWidth: patch.capsuleBorderWidth,
@@ -612,6 +619,7 @@ async function bootstrap(): Promise<void> {
       }
       if ("capsuleDesign" in patch && patch.capsuleDesign) overlayController?.setCapsuleDesign(patch.capsuleDesign);
       if ("showInDock" in patch) syncAppPresentation();
+      if (patch.launchAtLogin !== undefined) setLaunchAtLogin(app, patch.launchAtLogin);
       if ("micDeviceId" in patch || "preWarmMic" in patch || "captureBackend" in patch || "captureProcessing" in patch) {
         recorderController?.updateConfig({
           micDeviceId: settings.get().micDeviceId,

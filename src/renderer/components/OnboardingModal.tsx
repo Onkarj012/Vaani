@@ -194,6 +194,7 @@ export default function OnboardingModal({ settings, onComplete, updateSettings }
       <motion.div
         initial={{ opacity: 0, scale: 0.93, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: "spring", stiffness: 300, damping: 28 }}
+        role="dialog" aria-modal="true" aria-label="Set up Vaani"
         className="relative flex h-[min(90vh,780px)] w-full max-w-[760px] flex-col overflow-hidden rounded-[20px] bg-bg shadow-card"
       >
         <button onClick={() => { void onComplete(); }} className="absolute right-5 top-5 z-10 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-surface hover:text-ink">
@@ -230,7 +231,7 @@ export default function OnboardingModal({ settings, onComplete, updateSettings }
             </div>
 
             {isLastSlide ? (
-              <Button variant="accent" size="sm" onClick={() => { void onComplete(); }}>Start Dictating <Sparkles size={16} /></Button>
+              <Button variant="accent" size="sm" onClick={() => { void onComplete(); }}>Start dictating <Sparkles size={16} /></Button>
             ) : (
               <Button size="sm" onClick={goNext} disabled={nextDisabled}>{slide === 2 || slide === 3 ? "Continue" : "Next"} <ChevronRight size={16} /></Button>
             )}
@@ -255,7 +256,7 @@ function WelcomeSlide() {
         src={mode === "dark" ? devanagariDarkUrl : devanagariLightUrl} alt="Vaani" className="mb-6 h-24 w-24" />
       <h1 className="text-display mb-3 text-4xl text-ink">Welcome to Vaani</h1>
       <p className="max-w-sm leading-relaxed text-muted">Your voice, perfectly transcribed. Premium macOS dictation powered by AI.</p>
-      <div className="mt-6 flex items-center gap-2 rounded-full bg-accent/10 px-4 py-2 text-sm font-medium text-accent">
+      <div className="mt-6 flex items-center gap-2 rounded-full bg-accent/10 px-4 py-2 text-sm font-medium text-accent-ink">
         <Zap size={14} /> Setup takes under a minute
       </div>
     </div>
@@ -264,13 +265,13 @@ function WelcomeSlide() {
 
 function HowItWorksSlide() {
   const steps = [
-    { icon: <Keyboard size={20} />, title: "Press your hotkey", desc: "Trigger dictation from anywhere on your Mac.", tone: "bg-accent/10 text-accent" },
-    { icon: <Mic size={20} />, title: "Speak naturally", desc: "Talk at your normal pace. Vaani listens and understands.", tone: "bg-accent/10 text-accent" },
-    { icon: <Type size={20} />, title: "Text appears instantly", desc: "Transcribed text is inserted right where your cursor is.", tone: "bg-accent/10 text-accent" },
+    { icon: <Keyboard size={20} />, title: "Press your hotkey", desc: "Trigger dictation from anywhere on your Mac.", tone: "bg-accent/10 text-accent-ink" },
+    { icon: <Mic size={20} />, title: "Speak naturally", desc: "Talk at your normal pace. Vaani listens and understands.", tone: "bg-accent/10 text-accent-ink" },
+    { icon: <Type size={20} />, title: "Text appears instantly", desc: "Transcribed text is inserted right where your cursor is.", tone: "bg-accent/10 text-accent-ink" },
   ];
   return (
     <div className="flex flex-col items-center text-center">
-      <SlideIcon tone="bg-accent/10 text-accent"><Wand2 size={26} /></SlideIcon>
+      <SlideIcon tone="bg-accent/10 text-accent-ink"><Wand2 size={26} /></SlideIcon>
       <h2 className="text-display mb-2 text-3xl text-ink">How it works</h2>
       <p className="mb-8 text-sm text-muted">Three simple steps. No clicking, no typing, just talk.</p>
       <div className="w-full space-y-3">
@@ -302,17 +303,17 @@ function PermissionsSlide({
   const showMicHint = micAttempted && !micGranted && micState !== "granted";
   return (
     <div className="flex flex-col items-center text-center">
-      <SlideIcon tone="bg-accent/10 text-accent"><ShieldCheck size={26} /></SlideIcon>
-      <h2 className="text-display mb-2 text-3xl text-ink">Grant Permissions</h2>
+      <SlideIcon tone="bg-accent/10 text-accent-ink"><ShieldCheck size={26} /></SlideIcon>
+      <h2 className="text-display mb-2 text-3xl text-ink">Grant permissions</h2>
       <p className="mb-6 text-sm text-muted">Vaani needs two macOS permissions to transcribe and insert text.</p>
       <div className="w-full space-y-3">
-        <PermissionRow icon={<Mic size={18} />} title="Microphone" description="Allows Vaani to record your voice when you press the hotkey." granted={micGranted} disabled={busy} actionLabel={micState === "denied" ? "Open Settings" : "Enable"} onAction={onRequestMicrophone} />
+        <PermissionRow icon={<Mic size={18} />} title="Microphone" description="Allows Vaani to record your voice when you press the hotkey." granted={micGranted} disabled={busy} actionLabel={micState === "denied" ? "Open settings" : "Enable"} onAction={onRequestMicrophone} />
         <PermissionRow icon={<Keyboard size={18} />} title="Accessibility" description="Allows Vaani to insert dictated text into the active app." granted={accessibilityGranted} disabled={busy} actionLabel="Enable" onAction={onRequestAccessibility} />
       </div>
       {showMicHint && (
         <motion.div initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} className="mt-4 flex items-start gap-2 rounded-xl border border-accent/20 bg-accent/5 px-4 py-3 text-left">
-          <AlertCircle size={16} className="mt-0.5 shrink-0 text-accent" />
-          <p className="text-xs leading-relaxed text-accent">If the system dialog did not appear, grant microphone access manually in <span className="font-semibold">System Settings → Privacy &amp; Security → Microphone</span>.</p>
+          <AlertCircle size={16} className="mt-0.5 shrink-0 text-accent-ink" />
+          <p className="text-xs leading-relaxed text-accent-ink">If the system dialog did not appear, grant microphone access manually in <span className="font-semibold">System Settings → Privacy &amp; Security → Microphone</span>.</p>
         </motion.div>
       )}
       {!allGranted && (
@@ -331,7 +332,7 @@ function PermissionsSlide({
         </div>
       )}
       {allGranted && (
-        <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="mt-5 flex items-center gap-2 rounded-full bg-accent/10 px-4 py-2 text-sm font-semibold text-accent">
+        <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="mt-5 flex items-center gap-2 rounded-full bg-accent/10 px-4 py-2 text-sm font-semibold text-accent-ink">
           <CheckCircle2 size={16} /> All permissions granted
         </motion.div>
       )}
@@ -358,29 +359,29 @@ function ProviderApiSlide({
 
   return (
     <div className="flex flex-col items-center text-center">
-      <SlideIcon tone="bg-accent/10 text-accent"><Plug size={24} /></SlideIcon>
-      <h2 className="text-display mb-1 text-3xl text-ink">Choose Providers &amp; Add Keys</h2>
+      <SlideIcon tone="bg-accent/10 text-accent-ink"><Plug size={24} /></SlideIcon>
+      <h2 className="text-display mb-1 text-3xl text-ink">Choose providers &amp; add keys</h2>
       <p className="mb-5 text-sm text-muted">Choose your transcription and cleanup providers. Your keys stay on your device.</p>
 
       <div className="w-full space-y-3 text-left">
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted">Spoken Language</label>
-          <Select value={settings.language} onChange={onLanguageChange} options={ONBOARDING_LANGUAGES} />
+          <label className="mb-1 block text-xs font-medium text-muted">Spoken language</label>
+          <Select aria-label="Spoken language" value={settings.language} onChange={onLanguageChange} options={ONBOARDING_LANGUAGES} />
           <p className="mt-1.5 text-xs text-faint">Use Auto-detect for mixed languages, or choose Hindi/Hinglish for better names and phrasing.</p>
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted">Transcription Provider</label>
-          <Select value={settings.transcriptionProvider} onChange={onProviderChange} options={sttProviders.map((p) => ({ value: p.id, label: p.name }))} />
+          <label className="mb-1 block text-xs font-medium text-muted">Transcription provider</label>
+          <Select aria-label="Transcription provider" value={settings.transcriptionProvider} onChange={onProviderChange} options={sttProviders.map((p) => ({ value: p.id, label: p.name }))} />
         </div>
 
         {activeProvider?.requiresApiKey !== false && (
           <div>
-            <label className="mb-1 block text-xs font-medium text-muted">{activeProvider?.name ?? "Provider"} API Key</label>
+            <label className="mb-1 block text-xs font-medium text-muted">{activeProvider?.name ?? "Provider"} API key</label>
             <div className="relative">
-              <Input type={showApiKey ? "text" : "password"} value={apiKey} onChange={(e) => onKeyChange(e.target.value)} onBlur={onKeyBlur} autoComplete="off" spellCheck={false}
+              <Input aria-label={`${activeProvider?.name ?? "Transcription"} API key`} type={showApiKey ? "text" : "password"} value={apiKey} onChange={(e) => onKeyChange(e.target.value)} onBlur={onKeyBlur} autoComplete="off" spellCheck={false}
                 placeholder={activeProvider?.id === "groq" ? "gsk_..." : "sk-or-..."} className="pr-11 font-mono" />
-              <button type="button" onClick={onToggleShow} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-ink">
+              <button type="button" aria-label={`${showApiKey ? "Hide" : "Show"} transcription API key`} onClick={onToggleShow} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-ink">
                 {showApiKey ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
@@ -390,17 +391,17 @@ function ProviderApiSlide({
         <div className="h-px bg-line" />
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted">Formatting Provider</label>
-          <Select value={settings.formattingProvider} onChange={onLlmProviderChange} options={llmProviders.map((p) => ({ value: p.id, label: p.name }))} />
+          <label className="mb-1 block text-xs font-medium text-muted">Cleanup provider</label>
+          <Select aria-label="Cleanup provider" value={settings.formattingProvider} onChange={onLlmProviderChange} options={llmProviders.map((p) => ({ value: p.id, label: p.name }))} />
         </div>
 
         {showLlmKeyInput && (
           <div>
-            <label className="mb-1 block text-xs font-medium text-muted">{activeLlm?.name ?? "Provider"} API Key</label>
+            <label className="mb-1 block text-xs font-medium text-muted">{activeLlm?.name ?? "Provider"} API key</label>
             <div className="relative">
-              <Input type={showLlmApiKey ? "text" : "password"} value={llmApiKey} onChange={(e) => onLlmKeyChange(e.target.value)} onBlur={onLlmKeyBlur} autoComplete="off" spellCheck={false}
+              <Input aria-label={`${activeLlm?.name ?? "Cleanup"} API key`} type={showLlmApiKey ? "text" : "password"} value={llmApiKey} onChange={(e) => onLlmKeyChange(e.target.value)} onBlur={onLlmKeyBlur} autoComplete="off" spellCheck={false}
                 placeholder={activeLlm?.id === "anthropic" ? "sk-ant-..." : activeLlm?.id === "openrouter" ? "sk-or-..." : "sk-..."} className="pr-11 font-mono" />
-              <button type="button" onClick={onToggleLlmShow} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-ink">
+              <button type="button" aria-label={`${showLlmApiKey ? "Hide" : "Show"} cleanup API key`} onClick={onToggleLlmShow} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted transition-colors hover:text-ink">
                 {showLlmApiKey ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
@@ -408,8 +409,8 @@ function ProviderApiSlide({
         )}
 
         {isValid && (
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="flex items-center gap-2 rounded-xl bg-accent/10 px-3 py-2 text-xs font-medium text-accent">
-            <CheckCircle2 size={13} /> API key saved — you&apos;re ready to dictate
+          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="flex items-center gap-2 rounded-xl bg-accent/10 px-3 py-2 text-xs font-medium text-accent-ink">
+            <CheckCircle2 size={13} /> API key saved. You&apos;re ready to dictate
           </motion.div>
         )}
 
@@ -464,8 +465,8 @@ function HotkeySlide({ primaryHotkey, onChange }: { primaryHotkey: string; onCha
 
   return (
     <div className="flex flex-col items-center text-center">
-      <SlideIcon tone="bg-accent/10 text-accent"><Keyboard size={26} /></SlideIcon>
-      <h2 className="text-display mb-2 text-3xl text-ink">Your Shortcut</h2>
+      <SlideIcon tone="bg-accent/10 text-accent-ink"><Keyboard size={26} /></SlideIcon>
+      <h2 className="text-display mb-2 text-3xl text-ink">Your shortcut</h2>
       <p className="mb-8 text-sm text-muted">Choose the key combination you will press to start dictating.</p>
 
       <div className="w-full rounded-2xl border border-line bg-surface p-5">
@@ -484,18 +485,18 @@ function HotkeySlide({ primaryHotkey, onChange }: { primaryHotkey: string; onCha
         ) : (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <p className="text-sm font-semibold text-accent">Press your new shortcut…</p>
+              <p className="text-sm font-semibold text-accent-ink">Press your new shortcut…</p>
               <button onClick={stopEditing} className="text-xs text-muted transition-colors hover:text-ink">Cancel</button>
             </div>
             <div className="flex min-h-[40px] items-center gap-1.5">
               {preview.length > 0 ? preview.map((k, i) => (
-                <span key={i} className="inline-flex min-w-[36px] items-center justify-center rounded-lg border border-accent bg-accent/10 px-2.5 py-1.5 font-mono text-sm font-bold text-accent">{HOTKEY_MOD_SYMBOL[k] ?? k}</span>
+                <span key={i} className="inline-flex min-w-[36px] items-center justify-center rounded-lg border border-accent bg-accent/10 px-2.5 py-1.5 font-mono text-sm font-bold text-accent-ink">{HOTKEY_MOD_SYMBOL[k] ?? k}</span>
               )) : <span className="text-xs text-faint">Hold modifiers (⌃⌥⇧⌘) then press a key</span>}
             </div>
             {error && <p className="text-xs leading-relaxed text-red-600">{error}</p>}
           </div>
         )}
-        <p className="mt-3 text-left text-xs text-faint"><Volume2 size={10} className="mr-1 inline" /> You can also change this anytime in Settings</p>
+        <p className="mt-3 text-left text-xs text-faint"><Volume2 size={10} className="mr-1 inline" /> You can also change this anytime in settings</p>
       </div>
     </div>
   );
@@ -503,15 +504,15 @@ function HotkeySlide({ primaryHotkey, onChange }: { primaryHotkey: string; onCha
 
 function FeaturesSlide() {
   const features = [
-    { icon: <Sparkles size={18} />, title: "Smart Cleanup", desc: "Removes filler words and adds punctuation automatically.", tone: "bg-accent/10 text-accent" },
-    { icon: <BookOpen size={18} />, title: "Custom Dictionary", desc: "Teach Vaani names, brands, and words you use often.", tone: "bg-accent/10 text-accent" },
-    { icon: <FileText size={18} />, title: "Snippets", desc: "Type shortcuts like /address to expand full text blocks.", tone: "bg-accent/10 text-accent" },
-    { icon: <BarChart3 size={18} />, title: "History & Insights", desc: "Track your dictation habits, word counts, and streaks.", tone: "bg-accent/10 text-accent" },
+    { icon: <Sparkles size={18} />, title: "Smart cleanup", desc: "Removes filler words and adds punctuation automatically.", tone: "bg-accent/10 text-accent-ink" },
+    { icon: <BookOpen size={18} />, title: "Custom dictionary", desc: "Teach Vaani names, brands, and words you use often.", tone: "bg-accent/10 text-accent-ink" },
+    { icon: <FileText size={18} />, title: "Snippets", desc: "Type shortcuts like /address to expand full text blocks.", tone: "bg-accent/10 text-accent-ink" },
+    { icon: <BarChart3 size={18} />, title: "History & insights", desc: "Track your dictation habits, word counts, and streaks.", tone: "bg-accent/10 text-accent-ink" },
   ];
   return (
     <div className="flex flex-col items-center text-center">
-      <SlideIcon tone="bg-accent/10 text-accent"><Sparkles size={26} /></SlideIcon>
-      <h2 className="text-display mb-2 text-3xl text-ink">Power Features</h2>
+      <SlideIcon tone="bg-accent/10 text-accent-ink"><Sparkles size={26} /></SlideIcon>
+      <h2 className="text-display mb-2 text-3xl text-ink">Power features</h2>
       <p className="mb-8 text-sm text-muted">Explore these anytime from the sidebar.</p>
       <div className="grid w-full grid-cols-2 gap-3">
         {features.map((f, i) => (
@@ -593,14 +594,14 @@ function DemoSlide({ primaryHotkey, dictationMode }: { primaryHotkey: string; di
     streamRef.current?.getTracks().forEach((t) => t.stop());
   }, []);
 
-  const statusLabel = phase === "active" ? "Listening…" : phase === "transcribing" ? "Transcribing…" : transcription ? "Done — try again anytime" : "Press Record to try your shortcut";
+  const statusLabel = phase === "active" ? "Listening…" : phase === "transcribing" ? "Transcribing…" : transcription ? "Done. Try again anytime." : "Press Record to try your shortcut";
   const isRecording = phase === "active";
 
   return (
     <div className="flex w-full flex-col items-center text-center">
-      <SlideIcon tone="bg-accent/10 text-accent"><Keyboard size={24} /></SlideIcon>
-      <h2 className="text-display mb-1 text-3xl text-ink">Try Your Shortcut</h2>
-      <p className="mb-4 text-sm text-muted">Press Record and speak your phrase — just like real dictation.</p>
+      <SlideIcon tone="bg-accent/10 text-accent-ink"><Keyboard size={24} /></SlideIcon>
+      <h2 className="text-display mb-1 text-3xl text-ink">Try your shortcut</h2>
+      <p className="mb-4 text-sm text-muted">Press Record and speak your phrase, just like real dictation.</p>
 
       <div className="mb-4 w-full rounded-2xl border border-line bg-surface p-4">
         <HotkeyBadges keys={displayKeys} />
@@ -617,13 +618,13 @@ function DemoSlide({ primaryHotkey, dictationMode }: { primaryHotkey: string; di
             <><Mic size={14} /> Record</>
           )}
         </button>
-        <p className={`mt-2 text-xs font-medium ${phase === "active" ? "animate-pulse text-accent" : phase === "transcribing" ? "text-muted" : transcription ? "text-accent" : "text-faint"}`}>{statusLabel}</p>
+        <p className={`mt-2 text-xs font-medium ${phase === "active" ? "animate-pulse text-accent-ink" : phase === "transcribing" ? "text-muted" : transcription ? "text-accent-ink" : "text-faint"}`}>{statusLabel}</p>
       </div>
 
       <div className="mb-3 w-full text-left">
         <div className="mb-1 flex items-center justify-between">
           <label className="text-xs font-medium text-muted">Phrase to dictate</label>
-          <button type="button" onClick={() => { setPracticePhrase(DEMO_EXAMPLE_PHRASE); setTranscription(""); setError(""); }} className="text-xs font-medium text-accent transition-colors hover:text-accent-strong">Use example</button>
+          <button type="button" onClick={() => { setPracticePhrase(DEMO_EXAMPLE_PHRASE); setTranscription(""); setError(""); }} className="text-xs font-medium text-accent-ink transition-colors hover:text-accent-strong">Use example</button>
         </div>
         <textarea value={practicePhrase} onChange={(e) => setPracticePhrase(e.target.value)} placeholder={DEMO_EXAMPLE_PHRASE} rows={2}
           className="w-full resize-none rounded-2xl border border-line bg-bg px-4 py-2.5 text-sm text-ink outline-none transition-all placeholder:text-faint focus:border-accent" />
@@ -651,16 +652,16 @@ function ReadySlide() {
   return (
     <div className="flex flex-col items-center text-center">
       <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 260, damping: 20, delay: 0.1 }}
-        className="mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-accent/10 text-accent">
+        className="mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-accent/10 text-accent-ink">
         <CheckCircle2 size={36} />
       </motion.div>
       <h2 className="text-display mb-2 text-3xl text-ink">You are all set!</h2>
       <p className="max-w-xs text-sm leading-relaxed text-muted">Press your hotkey anytime to start dictating. Vaani is ready when you are.</p>
       <div className="mt-8 flex items-center gap-3 rounded-2xl border border-line bg-surface px-5 py-4">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 text-accent"><History size={18} /></div>
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 text-accent-ink"><History size={18} /></div>
         <div className="text-left">
           <div className="text-sm font-medium text-ink">Reopen this guide</div>
-          <div className="text-xs text-muted">Settings → Reset Onboarding</div>
+          <div className="text-xs text-muted">Settings → Appearance → How to dictate card</div>
         </div>
       </div>
     </div>
@@ -680,7 +681,7 @@ function PermissionRow({
         <p className="text-xs leading-snug text-muted">{description}</p>
       </div>
       {granted ? (
-        <div className="flex items-center gap-1.5 rounded-full bg-accent/10 px-3 py-2 text-sm font-semibold text-accent"><CheckCircle2 size={15} /> Enabled</div>
+        <div className="flex items-center gap-1.5 rounded-full bg-accent/10 px-3 py-2 text-sm font-semibold text-accent-ink"><CheckCircle2 size={15} /> Enabled</div>
       ) : (
         <button onClick={onAction} disabled={disabled} className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-2 text-sm font-semibold text-white transition-opacity disabled:opacity-50">
           {disabled && <Loader2 size={14} className="animate-spin-ui" />} {actionLabel}

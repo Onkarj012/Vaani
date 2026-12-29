@@ -50,6 +50,7 @@ export const enum IpcChannel {
   // Settings
   GetSettings = "settings:get",
   UpdateSettings = "settings:update",
+  SettingsChanged = "settings:changed",
   SetHotkeyCapture = "hotkeys:set-capture",
 
   // Navigation

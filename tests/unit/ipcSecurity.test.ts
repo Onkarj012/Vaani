@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcChannel } from "@shared/ipc";
-import { DEFAULT_SETTINGS } from "@shared/defaults";
+import { DEFAULT_SETTINGS, MAX_CORRECTION_LENGTH } from "@shared/defaults";
 import type { DictationEntry, Settings } from "@shared/types";
 import { CredentialsStore, MemoryCredentialBackend } from "@main/store/credentials";
 
@@ -155,6 +155,17 @@ describe("IPC security boundaries", () => {
     await expect(pending).resolves.toHaveProperty(field, false);
   });
 
+  it("reports a failed disk write for an ordinary setting", async () => {
+    settings.flush.mockRejectedValueOnce(new Error("disk unavailable"));
+    await expect(invokeHandlers.get(IpcChannel.UpdateSettings)?.({ sender: mainSender }, { language: "en" })).rejects.toThrow("disk unavailable");
+  });
+
+  it("refuses a dictionary rule longer than the limit instead of dropping it", async () => {
+    const customCorrections = [{ spoken: "a".repeat(MAX_CORRECTION_LENGTH + 1), written: "b" }];
+    await expect(invokeHandlers.get(IpcChannel.UpdateSettings)?.({ sender: mainSender }, { customCorrections })).rejects.toThrow("could not save that change");
+    expect(settings.update).not.toHaveBeenCalled();
+  });
+
   it("reports consent persistence failure instead of acknowledging a saved preference", async () => {
     settings.flush.mockRejectedValueOnce(new Error("disk unavailable"));
     await expect(invokeHandlers.get(IpcChannel.UpdateSettings)?.({ sender: mainSender }, { retainFailedAudio: false })).rejects.toThrow("disk unavailable");
@@ -301,10 +312,10 @@ describe("IPC security boundaries", () => {
       { sender: recorderSender },
       { level: Number.NaN, bars: [2] },
     );
-    await invokeHandlers.get(IpcChannel.UpdateSettings)?.(
+    await expect(invokeHandlers.get(IpcChannel.UpdateSettings)?.(
       { sender: mainSender },
       { unknownSetting: true },
-    );
+    )).rejects.toThrow("could not save that change");
 
     expect(history.updateById).not.toHaveBeenCalled();
     expect(dictation.updateAudioLevel).not.toHaveBeenCalled();
@@ -339,6 +350,27 @@ describe("IPC security boundaries", () => {
     expect(await credentials.get("openai")).toBe("openai-updated");
     expect(await credentials.get("groq")).toBe("groq-secret");
     expect(await credentials.get("deepgram")).toBe("deepgram-secret");
+  });
+
+  it("leaves the working key's status alone when a replacement key fails its test", async () => {
+    const credentials = new CredentialsStore(new MemoryCredentialBackend());
+    await credentials.set("openai", "working-key");
+    const { validateSubmittedApiKey } = await import("@main/providers/apiKeyValidation");
+    vi.mocked(validateSubmittedApiKey).mockResolvedValueOnce({ valid: false, message: "Rejected." });
+    const { registerIpcHandlers } = await import("@main/ipc");
+    registerIpcHandlers({
+      mainWindow: windowFor(mainSender),
+      recorder: { getWindow: () => windowFor(recorderSender), markReady: vi.fn() },
+      overlay: { getWindow: () => windowFor(overlaySender) },
+      dictation,
+      history,
+      settings,
+      hotkeys: { isPrimaryHotkeyActive: () => true, isHandsFree: () => false, reregister: vi.fn(), setCaptureActive: vi.fn(), stopFromMenu: vi.fn() },
+      credentials,
+    });
+    await expect(invokeHandlers.get(IpcChannel.TestApiKey)?.({ sender: mainSender }, "openai", "bad-key")).resolves.toMatchObject({ valid: false });
+    expect(settings.update).not.toHaveBeenCalled();
+    expect(await credentials.get("openai")).toBe("working-key");
   });
 
   it("persists sanitized provider key validation state through save, test, and clear", async () => {
@@ -378,6 +410,14 @@ describe("IPC security boundaries", () => {
       lastValidation: null,
     }]);
     expect(JSON.stringify(saved)).not.toContain("openai-secret");
+
+    // Testing a replacement and then saving it keeps the result of that test.
+    await invokeHandlers.get(IpcChannel.TestApiKey)?.({ sender: mainSender }, "openai", "openai-replacement");
+    expect(state.providerApiKeys[0]?.lastValidation).toBeNull();
+    await invokeHandlers.get(IpcChannel.SetProviderApiKey)?.({ sender: mainSender }, "openai", "openai-replacement");
+    expect(state.providerApiKeys[0]?.lastValidation).toMatchObject({ valid: true });
+    await invokeHandlers.get(IpcChannel.SetProviderApiKey)?.({ sender: mainSender }, "openai", "openai-secret");
+    expect(state.providerApiKeys[0]?.lastValidation).toBeNull();
 
     await invokeHandlers.get(IpcChannel.TestApiKey)?.({ sender: mainSender }, "openai", "openai-secret");
     expect(state.providerApiKeys[0]?.lastValidation).toMatchObject({
@@ -521,7 +561,7 @@ describe("IPC security boundaries", () => {
   });
 
   it("rejects the whole dictionary update when a correction is oversized or has malformed optional metadata", async () => {
-    await invokeHandlers.get(IpcChannel.UpdateSettings)?.(
+    await expect(invokeHandlers.get(IpcChannel.UpdateSettings)?.(
       { sender: mainSender },
       {
         customCorrections: [
@@ -529,7 +569,7 @@ describe("IPC security boundaries", () => {
           { spoken: "fuzzy rule", written: "Fuzzy rule", fuzzy: "yes", hitCount: -1 },
         ],
       },
-    );
+    )).rejects.toThrow("could not save that change");
 
     expect(settings.update).not.toHaveBeenCalled();
   });

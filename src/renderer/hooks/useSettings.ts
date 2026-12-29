@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createLatestResponse } from "@renderer/lib/latestResponse";
 import type { Settings } from "@shared/types";
 import { DEFAULT_SETTINGS } from "@shared/defaults";
 
@@ -7,28 +8,40 @@ export function useSettings() {
   const [loading, setLoading] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const latest = useRef(createLatestResponse()).current;
+  // Counted apart from `latest`: main announces each save, so a reload often overtakes its response.
+  const newestSave = useRef(0);
+
+  const apply = useCallback((next: Settings) => {
+    setSettings(next);
+    setLoading(false);
+  }, []);
+
   const reload = useCallback(async () => {
     try {
-      const s = await window.vaani.getSettings();
-      setSettings(s);
+      await latest.run(() => window.vaani.getSettings(), apply);
     } catch {
-      /* use defaults */
-    } finally {
-      setLoading(false);
+      setLoading(false); // use defaults
     }
-  }, []);
+  }, [latest, apply]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  // Main also changes settings, for example when an overlay suggestion is accepted.
+  // Saving over a stale copy here would delete those changes.
+  useEffect(() => {
+    void reload();
+    return window.vaani.onSettingsChanged(() => void reload());
+  }, [reload]);
 
   const updateSettings = useCallback(async (patch: Partial<Settings>) => {
+    const save = ++newestSave.current;
     try {
-      const updated = await window.vaani.updateSettings(patch);
-      setSettings(updated);
-      setSaveError(null);
+      await latest.run(() => window.vaani.updateSettings(patch), apply);
+      if (save === newestSave.current) setSaveError(null);
     } catch (err) {
-      setSaveError(readableIpcError(err));
+      if (save === newestSave.current) setSaveError(readableIpcError(err));
+      void reload();
     }
-  }, []);
+  }, [latest, apply, reload]);
 
   const dismissSaveError = useCallback(() => setSaveError(null), []);
 
