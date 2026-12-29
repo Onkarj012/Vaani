@@ -5,7 +5,7 @@ import type { CustomCorrection } from "@shared/types";
 import { useVaaniUi } from "@renderer/context/vaani-ui";
 import PageHeader from "@renderer/components/ui/PageHeader";
 import SearchField from "@renderer/components/ui/SearchField";
-import { Segmented } from "@renderer/components/ui/Segmented";
+import FilterChips from "@renderer/components/ui/FilterChips";
 import { Button } from "@renderer/components/ui/button";
 import { Toggle } from "@renderer/components/ui/toggle";
 import { Tag } from "@renderer/components/ui/tag";
@@ -156,14 +156,14 @@ export default function Dictionary() {
           placeholder="Search rules…"
           className="w-[340px] max-w-full"
         />
-        <Segmented
+        <FilterChips
           value={filter}
           onChange={(value) => setFilter(value as RuleFilter)}
           options={[
-            { value: "all", label: `All ${counts.all}` },
-            { value: "manual", label: `Manual ${counts.manual}` },
-            { value: "auto", label: `Auto ${counts.auto}` },
-            { value: "disabled", label: `Disabled ${counts.disabled}` },
+            { value: "all", label: "All", count: counts.all },
+            { value: "manual", label: "Manual", count: counts.manual },
+            { value: "auto", label: "Auto", count: counts.auto },
+            { value: "disabled", label: "Disabled", count: counts.disabled },
           ]}
         />
       </div>
@@ -265,6 +265,8 @@ function RuleRow({
         <button
           type="button"
           onClick={onOpen}
+          // The chevron is the keyboard stop; this makes the rest of the row clickable.
+          tabIndex={-1}
           className="contents text-left"
           aria-expanded={isOpen}
           aria-controls={
@@ -312,7 +314,7 @@ function RuleRow({
           aria-controls={
             rule ? `rule-${encodeURIComponent(rule.spoken)}` : "rule-new"
           }
-          className="grid size-8 place-items-center rounded-full text-muted hover:bg-surface"
+          className="grid size-8 place-items-center rounded-full text-muted hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
         >
           <ChevronDown
             size={15}
@@ -331,29 +333,30 @@ function RuleRow({
             <span className="label-meta mb-3 block text-[10px] text-faint">
               Rule
             </span>
-            <div className="grid grid-cols-[minmax(0,1fr)_20px_minmax(0,1fr)] items-center gap-2 @max-[560px]/main:grid-cols-1">
-              <span className="text-xs font-semibold text-ink">Spoken</span>
-              <span />
-              <span className="text-xs font-semibold text-ink @max-[560px]/main:hidden">
+            <div className="grid grid-cols-[minmax(0,1fr)_20px_minmax(0,1fr)] items-end gap-2 @max-[560px]/main:grid-cols-1">
+              <label className="block text-xs font-semibold text-ink">
+                Spoken
+                <Input
+                  className="mt-1.5 font-normal"
+                  value={draft.spoken}
+                  onChange={(event) =>
+                    onDraftChange({ spoken: event.target.value })
+                  }
+                  placeholder="What you say"
+                />
+              </label>
+              <ArrowRight size={14} className="mx-auto mb-3 text-faint @max-[560px]/main:hidden" />
+              <label className="block text-xs font-semibold text-ink">
                 Written
-              </span>
-              <Input
-                aria-label="When I say"
-                value={draft.spoken}
-                onChange={(event) =>
-                  onDraftChange({ spoken: event.target.value })
-                }
-                placeholder="When I say"
-              />
-              <ArrowRight size={14} className="mx-auto text-faint" />
-              <Input
-                aria-label="Write"
-                value={draft.written}
-                onChange={(event) =>
-                  onDraftChange({ written: event.target.value })
-                }
-                placeholder="Write"
-              />
+                <Input
+                  className="mt-1.5 font-normal"
+                  value={draft.written}
+                  onChange={(event) =>
+                    onDraftChange({ written: event.target.value })
+                  }
+                  placeholder="What Vaani writes"
+                />
+              </label>
             </div>
             <p className="mt-2.5 text-xs leading-relaxed text-muted">
               {draft.spoken && draft.written

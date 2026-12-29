@@ -126,7 +126,7 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
             >
               <span
                 aria-hidden="true"
-                className={`grid size-[34px] shrink-0 place-items-center rounded-[11px] font-display text-[17px] font-extrabold text-ink ${provider.id === "groq" ? "bg-peach" : provider.id.startsWith("openai") ? "bg-mint" : provider.id === "openrouter" ? "bg-lav" : "border border-dashed border-faint bg-card"}`}
+                className={`grid size-[34px] shrink-0 place-items-center rounded-[11px] font-display text-[17px] font-extrabold ${provider.id === "groq" ? "bg-peach text-[#1d1d1d]" : provider.id.startsWith("openai") ? "bg-mint text-[#1d1d1d]" : provider.id === "openrouter" ? "bg-lav text-[#1d1d1d]" : "border border-dashed border-faint bg-card text-ink"}`}
               >
                 {provider.name[0]}
               </span>

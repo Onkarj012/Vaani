@@ -56,7 +56,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
           >
             Settings
           </h1>
-          <label className="mb-3 flex h-9 items-center gap-2 rounded-full border border-line bg-card px-3 text-muted">
+          <label className="mb-3 flex h-9 items-center gap-2 rounded-full border border-line bg-card px-3 text-muted focus-within:ring-2 focus-within:ring-accent/50">
             <Search size={14} />
             <input
               value={panel.query}

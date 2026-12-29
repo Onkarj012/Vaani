@@ -211,7 +211,7 @@ export default function Dashboard() {
           label="Words today"
           value={stats.wordsToday.toLocaleString()}
           sub={hasEarlierHistory ? "" : "Your first day"}
-          spark={stats.days.map((day) => day.words)}
+          spark={hasEarlierHistory ? stats.days.map((day) => day.words) : undefined}
         />
         <StatCard
           tone="mint"

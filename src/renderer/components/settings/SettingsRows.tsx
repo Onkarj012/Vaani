@@ -1,4 +1,5 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
+import { onRadioGroupKeyDown } from "@renderer/components/ui/radio-keys";
 import { Button } from "@renderer/components/ui/button";
 import { FieldLabelContext, useFieldLabel } from "@renderer/components/ui/field-label";
 import type {
@@ -147,6 +148,7 @@ export function OptionCards<T extends string>({
     <div
       role="radiogroup"
       {...label}
+      onKeyDown={onRadioGroupKeyDown}
       className="grid grid-cols-3 gap-2 @max-[600px]/pane:grid-cols-1"
     >
       {options.map((option) => (
@@ -155,8 +157,9 @@ export function OptionCards<T extends string>({
           type="button"
           role="radio"
           aria-checked={value === option.value}
+          tabIndex={value === option.value ? 0 : -1}
           onClick={() => onChange(option.value)}
-          className={`relative min-h-[82px] rounded-[16px] border p-3 text-left transition-colors ${value === option.value ? "border-accent bg-accent/10" : "border-line bg-card hover:border-ink/25"}`}
+          className={`relative min-h-[82px] rounded-[16px] border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${value === option.value ? "border-accent bg-accent/10" : "border-line bg-card hover:border-ink/25"}`}
         >
           <span
             aria-hidden="true"

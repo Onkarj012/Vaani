@@ -1,6 +1,7 @@
 import { Check } from "lucide-react";
 import type { CSSProperties } from "react";
 import { Segmented } from "@renderer/components/ui/Segmented";
+import { onRadioGroupKeyDown } from "@renderer/components/ui/radio-keys";
 import { Toggle } from "@renderer/components/ui/toggle";
 import { Group, Row, type SectionComponentProps } from "./SettingsRows";
 import WaveformPicker from "./WaveformPicker";
@@ -42,29 +43,7 @@ export default function AppearanceSection({
           role="radiogroup"
           aria-label="Accent colour"
           className="flex flex-wrap gap-1.5"
-          onKeyDown={(event) => {
-            if (
-              !["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(
-                event.key,
-              )
-            )
-              return;
-            event.preventDefault();
-            const radios = [
-              ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                "[role=radio]",
-              ),
-            ];
-            const current = radios.findIndex(
-              (radio) => radio.getAttribute("aria-checked") === "true",
-            );
-            const offset =
-              event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
-            const next =
-              radios[(current + offset + radios.length) % radios.length];
-            next?.focus();
-            next?.click();
-          }}
+          onKeyDown={onRadioGroupKeyDown}
         >
           {accentChoices.map((accent) => (
             <button

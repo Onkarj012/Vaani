@@ -331,7 +331,7 @@ function SnippetRow({
         <ChevronDown
           size={15}
           className={cn(
-            "text-faint transition-transform",
+            "col-start-4 text-faint transition-transform",
             isOpen && "rotate-180",
           )}
         />
@@ -354,7 +354,7 @@ function SnippetRow({
               <span className="label-meta mb-1.5 block text-[10px] text-faint">
                 Trigger
               </span>
-              <span className="flex h-[42px] items-center rounded-xl border border-line bg-bg px-3 font-mono text-[15px] font-semibold text-accent-ink">
+              <span className="flex h-[42px] items-center rounded-xl border border-line bg-bg px-3 font-mono text-[15px] font-semibold text-accent-ink focus-within:ring-2 focus-within:ring-accent/50">
                 <span>/</span>
                 <Input
                   aria-label="Trigger"

@@ -1,4 +1,5 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef } from "react";
+import { onRadioGroupKeyDown } from "@renderer/components/ui/radio-keys";
 import {
   LevelHistory,
   STILL_FRAME,
@@ -51,17 +52,8 @@ export default function WaveformPicker({ value, color, onChange }: {
   color: string;
   onChange: (style: WaveformStyle) => void;
 }) {
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const count = WAVEFORM_STYLES.length;
-    const next = (WAVEFORM_STYLES.indexOf(value) + step + count) % count;
-    event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=radio]")[next]?.focus();
-    onChange(WAVEFORM_STYLES[next] ?? value);
-  };
   return (
-    <div role="radiogroup" aria-label="Capsule waveform" onKeyDown={onKeyDown} className="grid grid-cols-3 gap-2.5 py-3">
+    <div role="radiogroup" aria-label="Capsule waveform" onKeyDown={onRadioGroupKeyDown} className="grid grid-cols-3 gap-2.5 py-3">
       {WAVEFORM_STYLES.map((style) => {
         const selected = style === value;
         return (
@@ -72,7 +64,7 @@ export default function WaveformPicker({ value, color, onChange }: {
             aria-checked={selected}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(style)}
-            className={`flex flex-col items-center gap-2.5 rounded-2xl border-[1.5px] px-3 pb-2.5 pt-3.5 text-[12.5px] font-semibold text-ink transition-colors ${selected ? "border-accent bg-accent/10" : "border-line hover:bg-surface"}`}
+            className={`flex flex-col items-center gap-2.5 rounded-2xl border-[1.5px] px-3 pb-2.5 pt-3.5 text-[12.5px] font-semibold text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${selected ? "border-accent bg-accent/10" : "border-line hover:bg-surface"}`}
           >
             <span className="grid h-9 place-items-center rounded-full border border-white/10 bg-[#121214] px-3.5">
               <Preview style={style} color={color} playing={selected} />

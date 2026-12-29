@@ -28,6 +28,7 @@ import PermissionGuard from "@renderer/components/PermissionGuard";
 import UpdateBanner from "@renderer/components/UpdateBanner";
 import VaaniMark from "@renderer/components/ui/VaaniMark";
 import MiniCapsule from "@renderer/components/ui/MiniCapsule";
+import { Tag } from "@renderer/components/ui/tag";
 import { Button } from '@renderer/components/ui/button'
 import SearchField from "@renderer/components/ui/SearchField";
 import { Kbd } from "@renderer/components/ui/Kbd";
@@ -459,12 +460,10 @@ function AppLayoutContent() {
                     role="dialog"
                     aria-label="Account"
                   >
-                    <b className="text-display text-lg">
-                      Sync across your Macs
-                      <span className="rounded-full bg-lav px-2 py-1 text-[11px] font-semibold">
-                        Coming soon
-                      </span>
-                    </b>
+                    <div className="flex items-center gap-2">
+                      <b className="text-display text-lg">Sync across your Macs</b>
+                      <Tag tone="lav">Coming soon</Tag>
+                    </div>
                     <p className="mb-[14px] mt-[7px] text-[12.5px] leading-[1.5] text-muted">
                       Sync will include your dictionary, snippets and settings.
                       History and recordings will not sync.
