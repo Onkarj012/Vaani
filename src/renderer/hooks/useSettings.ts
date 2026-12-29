@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createLatestResponse } from "@renderer/lib/latestResponse";
 import type { Settings } from "@shared/types";
 import { DEFAULT_SETTINGS } from "@shared/defaults";
 
@@ -7,19 +8,20 @@ export function useSettings() {
   const [loading, setLoading] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const latestReload = useRef(0);
+  const latest = useRef(createLatestResponse()).current;
+
+  const apply = useCallback((next: Settings) => {
+    setSettings(next);
+    setLoading(false);
+  }, []);
 
   const reload = useCallback(async () => {
-    const id = ++latestReload.current;
     try {
-      const s = await window.vaani.getSettings();
-      if (id === latestReload.current) setSettings(s);
+      await latest.run(() => window.vaani.getSettings(), apply);
     } catch {
-      /* use defaults */
-    } finally {
-      setLoading(false);
+      setLoading(false); // use defaults
     }
-  }, []);
+  }, [latest, apply]);
 
   // Main also changes settings, for example when an overlay suggestion is accepted.
   // Saving over a stale copy here would delete those changes.
@@ -30,13 +32,13 @@ export function useSettings() {
 
   const updateSettings = useCallback(async (patch: Partial<Settings>) => {
     try {
-      const updated = await window.vaani.updateSettings(patch);
-      setSettings(updated);
+      await latest.run(() => window.vaani.updateSettings(patch), apply);
       setSaveError(null);
     } catch (err) {
       setSaveError(readableIpcError(err));
+      void reload();
     }
-  }, []);
+  }, [latest, apply, reload]);
 
   const dismissSaveError = useCallback(() => setSaveError(null), []);
 

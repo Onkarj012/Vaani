@@ -246,7 +246,7 @@ export default function ApiSection({ context: c }: SectionComponentProps) {
                     size="sm"
                     variant="ghost"
                     onClick={() => {
-                      c.clearKeyTestError();
+                      c.cancelKeyTest();
                       c.setEditingKey(null);
                       c.setKeyDrafts({ ...c.keyDrafts, [providerId]: "" });
                     }}

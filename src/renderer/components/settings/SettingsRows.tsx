@@ -47,7 +47,7 @@ export interface SettingsPanelContext {
   setKeyDrafts: (drafts: Record<string, string>) => void;
   testingProvider: string | null;
   keyTestError: { providerId: string; message: string } | null;
-  clearKeyTestError: () => void;
+  cancelKeyTest: () => void;
   permissionsBusy: keyof PermissionStatus | null;
   hotkeyEditing: "primary" | "paste" | null;
   setHotkeyEditing: (value: "primary" | "paste" | null) => void;

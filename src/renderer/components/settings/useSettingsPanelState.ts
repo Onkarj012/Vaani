@@ -24,6 +24,7 @@ import type {
   Settings,
 } from "@shared/types";
 import { settingsSections } from "./settingsSections";
+import { createLatestResponse } from "@renderer/lib/latestResponse";
 import type { SettingsPanelContext } from "./SettingsRows";
 
 const languages = SUPPORTED_LANGUAGES.map((language) => ({
@@ -56,6 +57,7 @@ export function useSettingsPanelState(onClose: () => void) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
   const [testingProvider, setTestingProvider] = useState<string | null>(null);
+  const keyTest = useRef(createLatestResponse()).current;
   const [keyTestError, setKeyTestError] =
     useState<SettingsPanelContext["keyTestError"]>(null);
   const [permissionsBusy, setPermissionsBusy] = useState<
@@ -283,14 +285,18 @@ export function useSettingsPanelState(onClose: () => void) {
     setTestingProvider(providerId);
     setKeyTestError(null);
     try {
-      const result = await window.vaani.testApiKey(providerId, key);
-      if (!result.valid) {
-        setKeyTestError({ providerId, message: result.message });
-        return;
-      }
-      await saveKey(providerId, key);
-      setEditingKey(null);
-      setKeyDrafts({ ...keyDrafts, [providerId]: "" });
+      await keyTest.run(
+        () => window.vaani.testApiKey(providerId, key),
+        async (result) => {
+          if (!result.valid) {
+            setKeyTestError({ providerId, message: result.message });
+            return;
+          }
+          await saveKey(providerId, key);
+          setEditingKey(null);
+          setKeyDrafts({ ...keyDrafts, [providerId]: "" });
+        },
+      );
     } finally {
       setTestingProvider(null);
     }
@@ -364,7 +370,10 @@ export function useSettingsPanelState(onClose: () => void) {
     setKeyDrafts,
     testingProvider,
     keyTestError,
-    clearKeyTestError: () => setKeyTestError(null),
+    cancelKeyTest: () => {
+      keyTest.cancel();
+      setKeyTestError(null);
+    },
     permissionsBusy,
     hotkeyEditing,
     setHotkeyEditing,
