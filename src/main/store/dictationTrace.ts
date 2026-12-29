@@ -1,6 +1,4 @@
-import { app } from "electron";
-import { join } from "node:path";
-import { APP_DATA_DIR } from "@shared/defaults";
+import { dataPath } from "@main/dataPaths";
 import type { CaptureLevels, CaptureTrackSettings, DictationTrace, SpeechGateDecision, SpeechGateTrace, TranscriptionQualityMetadata } from "@shared/types";
 import { DICTATION_TRACE_SEGMENT_LIMIT, buildTraceStageSnapshot } from "@main/dictationTraceSnapshot";
 import { truncateTraceText } from "@main/dictationTraceSnapshot";
@@ -13,7 +11,7 @@ export class DictationTraceStore {
   private pendingMutation: Promise<void> = Promise.resolve();
   private cache: DictationTrace[] | null = null;
 
-  constructor(filePath = join(app.getPath("home"), APP_DATA_DIR, "dictation-traces.json")) {
+  constructor(filePath = dataPath("dictation-traces.json")) {
     this.filePath = filePath;
   }
 

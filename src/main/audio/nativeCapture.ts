@@ -1,6 +1,7 @@
 import type { AudioClip, AudioInputDevice, AudioVisualFrame, CaptureTrackSettings, RecorderConfig, RecorderFailure, RecorderSubmission } from "@shared/types";
 import { PcmRingBuffer, PRE_ROLL_MS, TARGET_SAMPLE_RATE, mergePcmChunks, pcmToAudioClip, trimLeadingSilence } from "@shared/pcmUtils";
 import { debug, error } from "@main/log";
+import { isTestBuild } from "@main/dataPaths";
 import { nativeBridge } from "@main/nativeBridge";
 import { STOP_MAX_WAIT_MS, STOP_POLL_MS, STOP_QUIET_MS, STOP_TAIL_GRACE_MS, trailingRms } from "@shared/recorderTail";
 
@@ -56,7 +57,12 @@ type NativeCaptureBridge = {
   audioCaptureIsRunning?: () => boolean;
 };
 
+// Chromium's name for the microphone that plays a recorded clip.
+const CLIP_MICROPHONE: AudioInputDevice = { uid: "test-clip", name: "Fake Audio Input 1", transportType: "built-in", isDefault: true, isPhysical: true };
+
 export function listNativeInputDevices(bridge: NativeCaptureBridge = nativeBridge): AudioInputDevice[] {
+  // verify-vaani speaks a recorded clip, so the real microphones are not connected in that run.
+  if (isTestBuild() && process.argv.some((arg) => arg.startsWith("--use-file-for-fake-audio-capture="))) return [CLIP_MICROPHONE];
   try {
     return bridge.audioCaptureListInputDevices?.() ?? [];
   } catch (err) {

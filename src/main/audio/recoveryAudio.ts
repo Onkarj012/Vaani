@@ -3,9 +3,8 @@ import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { chmod, copyFile, mkdir, open, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { app } from "electron";
 import type { AudioClip } from "@shared/types";
-import { APP_DATA_DIR } from "@shared/defaults";
+import { dataPath } from "@main/dataPaths";
 import {
   RECOVERY_ENCRYPTION_VERSION,
   type RecoveryAudioReference,
@@ -62,7 +61,7 @@ export class EncryptedRecoveryAudioStore {
   constructor(
     private readonly journal: RecoveryAudioJournal,
     private readonly keyStore = new RecoveryKeyStore(),
-    directory = process.env.VAANI_RECOVERY_AUDIO_DIR ?? join(app.getPath("home"), APP_DATA_DIR, "recovery-audio"),
+    directory = process.env.VAANI_RECOVERY_AUDIO_DIR ?? dataPath("recovery-audio"),
   ) {
     this.directory = directory;
   }

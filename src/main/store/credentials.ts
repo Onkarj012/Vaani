@@ -1,4 +1,5 @@
 import type { ProviderKeyValidation, Settings } from "@shared/types";
+import { isTestBuild } from "@main/dataPaths";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -68,10 +69,40 @@ export class MacOSKeychainCredentialBackend implements CredentialBackend {
   }
 }
 
+/** Reads the user's saved keys for an isolated test copy, but keeps every change in memory. */
+export class ReadOnlyCredentialBackend implements CredentialBackend {
+  private readonly changes = new Map<string, string | null>();
+
+  constructor(private readonly source: Pick<CredentialBackend, "get" | "listKeys">) {}
+
+  async get(key: string): Promise<string | null> {
+    const changed = this.changes.get(key);
+    return changed === undefined ? this.source.get(key) : changed;
+  }
+
+  async set(key: string, value: string): Promise<void> {
+    this.changes.set(key, value);
+  }
+
+  async delete(key: string): Promise<void> {
+    this.changes.set(key, null);
+  }
+
+  async listKeys(): Promise<string[]> {
+    const keys = new Set([...(await this.source.listKeys()), ...this.changes.keys()]);
+    return Array.from(keys).filter((key) => this.changes.get(key) !== null);
+  }
+}
+
+function defaultCredentialBackend(): CredentialBackend {
+  const keychain = new MacOSKeychainCredentialBackend();
+  return isTestBuild() ? new ReadOnlyCredentialBackend(keychain) : keychain;
+}
+
 export class CredentialsStore {
   private cache = new Map<string, string>();
 
-  constructor(private readonly backend: CredentialBackend = new MacOSKeychainCredentialBackend()) {}
+  constructor(private readonly backend: CredentialBackend = defaultCredentialBackend()) {}
 
   async get(key: string): Promise<string | null> {
     const cached = this.cache.get(key);

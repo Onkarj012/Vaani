@@ -1,7 +1,5 @@
-import { app } from "electron";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { APP_DATA_DIR } from "@shared/defaults";
+import { dataPath } from "@main/dataPaths";
 import {
   cloneRecoveryEntry,
   createRecoveryEntry,
@@ -32,7 +30,7 @@ export class RecoveryJournalStore {
   private pendingMutation: Promise<void> = Promise.resolve();
   private cache: RecoveryJournalDocument | null = null;
 
-  constructor(filePath = join(app.getPath("home"), APP_DATA_DIR, "recovery-journal.json")) {
+  constructor(filePath = dataPath("recovery-journal.json")) {
     this.filePath = filePath;
   }
 
