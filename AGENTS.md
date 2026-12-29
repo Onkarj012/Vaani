@@ -53,6 +53,6 @@ Add these when you open a PR, and keep the first two current. Use no others.
 - After changing code files, run `graphify update .` (AST only, no API cost).
 
 ## Decisions log
-When a choice between options changes what gets built or how (stack, architecture, scope cuts, naming, data model, a dropped approach), add it to the top of `decisions.md`. Include the date (IST), the decision in one line, what was rejected, why ("not stated" if no reason was given), the source thread, and a status. If it reverses an older entry, mark that entry superseded instead of deleting it. Ledger dedupes entries and marks superseded ones.
+When a choice between options changes what gets built or how (stack, architecture, scope cuts, naming, data model, a dropped approach), add a file to `decisions/`, named `YYYY-MM-DD-short-name.md` with the date in IST. `decisions/README.md` has the format: the decision in one line, what was rejected, why ("not stated" if no reason was given), the source thread, and a status. If it reverses an older one, mark that file superseded instead of deleting it. Do not add entries to `decisions.md`.
 
 Product behavior, permissions, and release steps: `README.md`.
