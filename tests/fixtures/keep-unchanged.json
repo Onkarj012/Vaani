@@ -8,7 +8,12 @@
     "How is Dr. Smith?",
     "Who won India vs. Australia?",
     "Send it to John Jr. Is it ready?",
-    "No. 5 is ready."
+    "No. 5 is ready.",
+    "Send it to Mr. and Mrs. Rao.",
+    "Meet at 5 p.m. on Friday.",
+    "He lives in the U.S. and works there.",
+    "Use e.g. apples or i.e. fruit.",
+    "Bring pens, paper, etc. and come early."
   ],
   "Links, files and code names": [
     "Open https://example.com/st. Then continue.",
@@ -18,7 +23,8 @@
     "Send it to Node.js users.",
     "The iPhone and macOS apps work.",
     "C++ and C# are languages.",
-    "A/B test the page."
+    "A/B test the page.",
+    "The file is .env.local here."
   ],
   "Numbers and times": [
     "Version 1.2.0 is out.",
@@ -45,11 +51,15 @@
     "The umbrella is wet.",
     "Add a new line of code.",
     "Start a new paragraph here.",
-    "Pre- and post-paid plans work."
+    "Pre- and post-paid plans work.",
+    "Uh-huh, that works.",
+    "Mm-hmm, that is fine.",
+    "Uh-oh, it broke."
   ],
   "Hinglish and Hindi": [
     "Kal office nahi jaana hai.",
     "Mera naam Onkar hai.",
-    "घर घर जाओ."
+    "घर घर जाओ.",
+    "मैं कल आऊँगा।"
   ]
 }
