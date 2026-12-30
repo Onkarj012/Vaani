@@ -316,9 +316,10 @@ function isRecorderSubmission(value: unknown): value is RecorderSubmission {
       && isFiniteNumberInRange(value.tailMetrics.trailingRms, 0, 1)))
     && (value.captureSettings === undefined || isCaptureTrackSettings(value.captureSettings))
     && (value.speechSegments === undefined || (isRecord(value.speechSegments)
-      && hasOnlyKeys(value.speechSegments, ["count", "tailClip"])
+      && hasOnlyKeys(value.speechSegments, ["count", "tailClip", "tailQuiet"])
       && isSegmentIndex(value.speechSegments.count) && value.speechSegments.count >= 1
-      && isAudioClip(value.speechSegments.tailClip)));
+      && isAudioClip(value.speechSegments.tailClip)
+      && typeof value.speechSegments.tailQuiet === "boolean"));
 }
 
 function isSegmentIndex(value: unknown): value is number {

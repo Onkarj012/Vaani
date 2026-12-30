@@ -285,9 +285,17 @@ describe("IPC security boundaries", () => {
     const submit = vi.mocked(dictation.submitAudioClip);
     submit.mockClear();
     const clip = { pcmData: Float32Array.of(0, 0.5), sampleRate: 16_000, durationSeconds: 0.000125, rmsFrames: [0.25] };
-    await handler?.({ sender: recorderSender }, { sessionId: "session-1", clip, speechSegments: { count: 2, tailClip: clip } });
+    await handler?.({ sender: recorderSender }, { sessionId: "session-1", clip, speechSegments: { count: 2, tailClip: clip, tailQuiet: true } });
     expect(submit).toHaveBeenCalledTimes(1);
-    for (const speechSegments of [{ count: 0, tailClip: clip }, { count: 2 }, { count: "2", tailClip: clip }, { count: 2, tailClip: { ...clip, pcmData: [0] } }, { count: 2, tailClip: clip, extra: 1 }]) {
+    for (const speechSegments of [
+      { count: 0, tailClip: clip, tailQuiet: false },
+      { count: 2, tailQuiet: false },
+      { count: "2", tailClip: clip, tailQuiet: false },
+      { count: 2, tailClip: { ...clip, pcmData: [0] }, tailQuiet: false },
+      { count: 2, tailClip: clip },
+      { count: 2, tailClip: clip, tailQuiet: "yes" },
+      { count: 2, tailClip: clip, tailQuiet: false, extra: 1 },
+    ]) {
       await handler?.({ sender: recorderSender }, { sessionId: "session-1", clip, speechSegments });
     }
     expect(submit).toHaveBeenCalledTimes(1);

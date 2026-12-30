@@ -664,21 +664,21 @@ function sliceRmsFramesForSamples(clip: AudioClip, startSample: number, endSampl
 }
 
 function mergeChunkedTranscriptionResults(results: TranscriptionResult[], chunks: AudioClip[]): TranscriptionResult {
-  return combineTranscriptionResults(results, chunks, mergeTranscriptParts(results.map(result => result.rawText)), STT_CHUNK_OVERLAP_SECONDS);
+  return combineTranscriptionResults(results, chunks.map(chunk => chunk.durationSeconds), mergeTranscriptParts(results.map(result => result.rawText)), STT_CHUNK_OVERLAP_SECONDS);
 }
 
 /** Joins the texts of back-to-back parts of one recording in order. Parts do not overlap, so no words are dropped at a join. */
-export function joinSegmentResults(results: TranscriptionResult[], clips: AudioClip[]): TranscriptionResult {
+export function joinSegmentResults(results: TranscriptionResult[], durationsSeconds: number[]): TranscriptionResult {
   const rawText = results.map(result => result.rawText.trim()).filter(Boolean).reduce(joinTranscriptText, "");
   // Only parts with text count toward quality; an empty tail is silence after the last cut.
   const spoken = results.filter(result => result.rawText.trim());
   return {
-    ...combineTranscriptionResults(spoken.length > 0 ? spoken : results, clips, rawText, 0),
+    ...combineTranscriptionResults(spoken.length > 0 ? spoken : results, durationsSeconds, rawText, 0),
     providerAttempts: results.flatMap(result => result.providerAttempts ?? []),
   };
 }
 
-function combineTranscriptionResults(results: TranscriptionResult[], chunks: AudioClip[], rawText: string, overlapSeconds: number): TranscriptionResult {
+function combineTranscriptionResults(results: TranscriptionResult[], durationsSeconds: number[], rawText: string, overlapSeconds: number): TranscriptionResult {
   const first = results[0];
   if (!first) {
     return { rawText: "", formattedText: "", language: null };
@@ -701,8 +701,8 @@ function combineTranscriptionResults(results: TranscriptionResult[], chunks: Aud
         segmentCount: segmentCount > 0 ? segmentCount : undefined,
         segmentNoSpeechProbabilities: segmentNoSpeechProbabilities.length > 0 ? segmentNoSpeechProbabilities : undefined,
         transcriptLength: rawText.length,
-        chunkCount: chunks.length,
-        chunkDurationsSeconds: chunks.map(chunk => Number(chunk.durationSeconds.toFixed(3))),
+        chunkCount: durationsSeconds.length,
+        chunkDurationsSeconds: durationsSeconds.map(seconds => Number(seconds.toFixed(3))),
         chunkOverlapSeconds: overlapSeconds,
       }
       : first.quality,

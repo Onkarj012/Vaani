@@ -96,7 +96,7 @@ describe("transcribe while speaking", () => {
     service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
     service.submitSpeechSegment({ sessionId, segmentIndex: 1, clip: second });
     service.endHotkeySession();
-    const done = service.submitAudioClip({ sessionId, clip: joinedClip(first, second, tail), speechSegments: { count: 2, tailClip: tail } });
+    const done = service.submitAudioClip({ sessionId, clip: joinedClip(first, second, tail), speechSegments: { count: 2, tailClip: tail, tailQuiet: false } });
     await flush();
     // The tail is asked at release, before the earlier segments have answered.
     expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([first, tail]);
@@ -123,7 +123,7 @@ describe("transcribe while speaking", () => {
     // After a failure no further segment is sent.
     service.submitSpeechSegment({ sessionId, segmentIndex: 1, clip: second });
     service.endHotkeySession();
-    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 2, tailClip: tail } });
+    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 2, tailClip: tail, tailQuiet: false } });
     expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([first, whole]);
     expect(finalText(service)).toBe("The whole recording.");
   });
@@ -138,9 +138,39 @@ describe("transcribe while speaking", () => {
     const sessionId = start();
     service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
     service.endHotkeySession();
-    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail } });
+    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail, tailQuiet: false } });
     expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([first, tail, whole]);
     expect(finalText(service)).toBe("The whole recording.");
+  });
+
+  it.each([
+    [true, "First part."],
+    [false, "The whole recording."],
+  ])("uses a no-speech reply on the tail as no words only when the tail was quiet (quiet %s)", async (tailQuiet, expected) => {
+    const { service, transcribe, replies, start } = createService();
+    const [first, tail] = [speech(22), speech(0.6)];
+    const whole = joinedClip(first, tail);
+    replies.set(first, { text: "First part." });
+    replies.set(tail, { text: "you", quality: { provider: "groq", attemptCount: 1, supportsConfidence: true, transcriptLength: 3, noSpeechProbability: 0.95 } });
+    replies.set(whole, { text: "The whole recording." });
+    const sessionId = start();
+    service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
+    service.endHotkeySession();
+    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail, tailQuiet } });
+    expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual(tailQuiet ? [first, tail] : [first, tail, whole]);
+    expect(finalText(service)).toBe(expected);
+  });
+
+  it("keeps real words on a quiet tail", async () => {
+    const { service, replies, start } = createService();
+    const [first, tail] = [speech(22), speech(1)];
+    replies.set(first, { text: "First part." });
+    replies.set(tail, { text: "and done." });
+    const sessionId = start();
+    service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
+    service.endHotkeySession();
+    await service.submitAudioClip({ sessionId, clip: joinedClip(first, tail), speechSegments: { count: 1, tailClip: tail, tailQuiet: true } });
+    expect(finalText(service)).toBe("First part. and done.");
   });
 
   it("sends the whole recording when the recorder's segment count does not match what arrived", async () => {
@@ -152,7 +182,7 @@ describe("transcribe while speaking", () => {
     const sessionId = start();
     service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
     service.endHotkeySession();
-    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 2, tailClip: tail } });
+    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 2, tailClip: tail, tailQuiet: false } });
     expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([first, whole]);
     expect(finalText(service)).toBe("The whole recording.");
   });
@@ -219,7 +249,7 @@ describe("transcribe while speaking", () => {
     await flush();
     expect(transcribe).not.toHaveBeenCalled();
     service.endHotkeySession();
-    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail } });
+    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail, tailQuiet: false } });
     expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([whole]);
     expect(finalText(service)).toBe("The whole recording.");
   });
@@ -237,7 +267,7 @@ describe("transcribe while speaking", () => {
       service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
       await vi.advanceTimersByTimeAsync(0);
       service.endHotkeySession();
-      const done = service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail } });
+      const done = service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail, tailQuiet: false } });
       let finished = false;
       void done.then(() => { finished = true; });
       for (let step = 0; step < 100 && !finished; step += 1) await vi.advanceTimersByTimeAsync(100);

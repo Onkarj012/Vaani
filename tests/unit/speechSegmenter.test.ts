@@ -36,7 +36,8 @@ function run(samples: Float32Array, chunk = 128) {
     const segment = segmenter.push(samples.slice(offset, offset + chunk));
     if (segment) segments.push(segment);
   }
-  return { segments, tail: segmenter.finish(), count: segmenter.segmentCount };
+  const finished = segmenter.finish();
+  return { segments, tail: finished?.tail ?? null, quiet: finished?.quiet ?? null, count: segmenter.segmentCount };
 }
 
 function joined(parts: Float32Array[]): Float32Array {
@@ -60,6 +61,11 @@ describe("SpeechSegmenter", () => {
     }
     expect(tail).not.toBeNull();
     expect(joined([...segments, tail!])).toEqual(input);
+  });
+
+  it("marks the tail quiet only when the recording ends inside the pause of the last cut", () => {
+    expect(run(recording([[24, "speech"], [0.9, "pause"]])).quiet).toBe(true);
+    expect(run(recording([[24, "speech"], [0.9, "pause"], [1, "speech"]])).quiet).toBe(false);
   });
 
   it("does not cut a recording shorter than the first cut", () => {

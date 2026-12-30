@@ -1357,13 +1357,13 @@ export class DictationService {
 
   // Joined text of the segments and the tail, or null when the whole recording must be sent instead.
   private async transcribeFromSegments(segments: SpeechSegmentQueue, clip: AudioClip, summary: NonNullable<RecorderSubmission["speechSegments"]>): Promise<TranscriptionResult | null> {
-    const outcome = await segments.settle(summary.count, clip.durationSeconds, summary.tailClip);
+    const outcome = await segments.settle(summary.count, clip.durationSeconds, summary.tailClip, summary.tailQuiet);
     if ("fallback" in outcome) {
       debug("dictation", `speech segments not used, sending the whole recording: ${outcome.fallback}`);
       return null;
     }
     debug("dictation", `speech segments used: ${outcome.results.length - 1} segments and the tail`);
-    return joinSegmentResults(outcome.results, outcome.clips);
+    return joinSegmentResults(outcome.results, outcome.durationsSeconds);
   }
 
   // One part of the recording, with the provider, model, language, hints and quality rules of the whole-clip request.
@@ -1374,7 +1374,7 @@ export class DictationService {
     const speechGate = evaluateSpeechGate(clip.rmsFrames, clip.pcmData);
     const empty: TranscriptionResult = { rawText: "", formattedText: "", language: null };
     // A digitally silent tail holds no words. A silent segment is unexpected, so the whole clip is sent.
-    if (speechGate.decision === "silent") return part === "tail" ? empty : null;
+    if (speechGate.decision === "silent") return part === "segment" ? null : empty;
     const qualityClip = preGainClip(clip);
     const hintTerms = buildVocabularyTerms(settings);
     const result = await this.transcription.transcribe(clip, {
@@ -1389,8 +1389,12 @@ export class DictationService {
     });
     const decision = finalizeTranscriptDecision(decideTranscriptInsertion(result.rawText, qualityClip, result.quality, hintTerms));
     if (decision.action === "insert") return result;
-    // Quiet audio after the last cut can come back empty. Only an empty reply on audio the gate did not call speech counts as no words.
-    if (part === "tail" && decision.reason === "empty-transcript" && speechGate.decision !== "speech") return { ...result, rawText: "", formattedText: "" };
+    // A tail with no words comes back empty, or as a phrase Whisper invents on silence ("you"). It counts as no words
+    // only when the reply was empty on audio the gate did not call speech, or the quality rules called it
+    // no speech and the recorder found the whole tail below its pause level. Anything else sends the whole clip.
+    const emptyReply = decision.reason === "empty-transcript" && speechGate.decision !== "speech";
+    const noSpeechInPause = part === "quiet-tail" && (decision.reason === "empty-transcript" || decision.action === "save");
+    if (part !== "segment" && (emptyReply || noSpeechInPause)) return { ...result, rawText: "", formattedText: "" };
     return null;
   }
 

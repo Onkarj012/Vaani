@@ -556,8 +556,11 @@ export interface RecorderSubmission {
   clip: AudioClip;
   tailMetrics?: { lastFrameAfterStopMs: number; trailingRms: number };
   captureSettings?: CaptureTrackSettings;
-  /** Set only when the recorder cut and sent speech segments: how many, and the audio after the last cut. */
-  speechSegments?: { count: number; tailClip: AudioClip };
+  /**
+   * Set only when the recorder cut and sent speech segments: how many, and the audio after the last cut.
+   * tailQuiet: nothing after the last cut reached the recorder's pause level.
+   */
+  speechSegments?: { count: number; tailClip: AudioClip; tailQuiet: boolean };
 }
 
 /** One finished part of a recording still in progress, cut at a pause. */

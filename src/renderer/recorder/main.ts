@@ -216,7 +216,7 @@ async function stopRecording(sessionId: string): Promise<void> {
   await window.__VAANI_RECORDER__.submitAudioClip({ sessionId, clip, captureSettings, tailMetrics: {
     lastFrameAfterStopMs,
     trailingRms: trailingRms(mergePcmChunks(tailChunks(chunksAtStop, Math.floor(inputRate * 0.3))), inputRate),
-  }, ...(speechTail && speechTail.length > 0 ? { speechSegments: { count: speechSegmentCount, tailClip: pcmToAudioClip(speechTail, inputRate) } } : {}) });
+  }, ...(speechTail && speechTail.tail.length > 0 ? { speechSegments: { count: speechSegmentCount, tailClip: pcmToAudioClip(speechTail.tail, inputRate), tailQuiet: speechTail.quiet } } : {}) });
 }
 
 // Arrival time of the newest frame at or above the quiet level, or 0 when none is.

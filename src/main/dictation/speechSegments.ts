@@ -5,15 +5,18 @@ import type { AudioClip, TranscriptionResult } from "@shared/types";
 const WAIT_BASE_MS = 1_500;
 const WAIT_MIN_MS_PER_AUDIO_SECOND = 20;
 
-export type SpeechPart = "segment" | "tail";
+// A tail is "quiet-tail" when the recorder found nothing in it above its pause level.
+export type SpeechPart = "segment" | "tail" | "quiet-tail";
 /** Transcribes one part. Returns null when the part failed or its text must not be used. */
 export type SpeechPartTranscriber = (clip: AudioClip, signal: AbortSignal, part: SpeechPart) => Promise<TranscriptionResult | null>;
 export type SpeechSegmentOutcome =
-  | { results: TranscriptionResult[]; clips: AudioClip[] }
+  | { results: TranscriptionResult[]; durationsSeconds: number[] }
   | { fallback: string };
 
 interface PartRun {
-  clip: AudioClip;
+  // Dropped once the part is transcribed, so a long dictation does not hold every segment's audio until release.
+  clip: AudioClip | null;
+  durationSeconds: number;
   startedAt: number | null;
   finishedAt: number | null;
   result: TranscriptionResult | null;
@@ -52,7 +55,7 @@ export class SpeechSegmentQueue {
       this.fail(`segment ${index} arrived when ${this.runs.length} was expected`);
       return;
     }
-    const run: PartRun = { clip, startedAt: null, finishedAt: null, result: null, done: Promise.resolve() };
+    const run: PartRun = { clip, durationSeconds: clip.durationSeconds, startedAt: null, finishedAt: null, result: null, done: Promise.resolve() };
     this.queue = this.queue.then(() => this.runPart(run, "segment"));
     run.done = this.queue;
     this.runs.push(run);
@@ -65,15 +68,15 @@ export class SpeechSegmentQueue {
   }
 
   /** Waits for the segments and the tail, which starts now, within the wait budget. */
-  async settle(expectedCount: number, recordingSeconds: number, tailClip: AudioClip): Promise<SpeechSegmentOutcome> {
+  async settle(expectedCount: number, recordingSeconds: number, tailClip: AudioClip, tailQuiet: boolean): Promise<SpeechSegmentOutcome> {
     if (expectedCount !== this.runs.length) this.fail(`the recorder cut ${expectedCount} segments and ${this.runs.length} arrived`);
     if (this.failure) {
       this.cancel(this.failure);
       return { fallback: this.failure };
     }
     const budgetMs = this.waitBudgetMs(recordingSeconds);
-    const tail: PartRun = { clip: tailClip, startedAt: null, finishedAt: null, result: null, done: Promise.resolve() };
-    tail.done = this.runPart(tail, "tail");
+    const tail: PartRun = { clip: tailClip, durationSeconds: tailClip.durationSeconds, startedAt: null, finishedAt: null, result: null, done: Promise.resolve() };
+    tail.done = this.runPart(tail, tailQuiet ? "quiet-tail" : "tail");
     const parts = [...this.runs, tail];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = await Promise.race([
@@ -89,14 +92,16 @@ export class SpeechSegmentQueue {
       return { fallback: this.failure };
     }
     this.detach();
-    return { results: parts.map((part) => part.result!), clips: parts.map((part) => part.clip) };
+    return { results: parts.map((part) => part.result!), durationsSeconds: parts.map((part) => part.durationSeconds) };
   }
 
   private async runPart(run: PartRun, part: SpeechPart): Promise<void> {
-    if (this.failure) return;
+    const clip = run.clip;
+    run.clip = null;
+    if (this.failure || !clip) return;
     run.startedAt = this.now();
     try {
-      run.result = await this.transcribe(run.clip, this.controller.signal, part);
+      run.result = await this.transcribe(clip, this.controller.signal, part);
     } catch {
       run.result = null;
     }
@@ -114,7 +119,7 @@ export class SpeechSegmentQueue {
     for (const run of this.runs) {
       if (run.startedAt === null) continue;
       // A running segment's age so far is a lower bound on its rate.
-      rate = Math.max(rate, ((run.finishedAt ?? now) - run.startedAt) / Math.max(1, run.clip.durationSeconds));
+      rate = Math.max(rate, ((run.finishedAt ?? now) - run.startedAt) / Math.max(1, run.durationSeconds));
     }
     return WAIT_BASE_MS + rate * recordingSeconds;
   }

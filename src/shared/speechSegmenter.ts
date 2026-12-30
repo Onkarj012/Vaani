@@ -30,6 +30,8 @@ export class SpeechSegmenter {
   private framesSinceUpdate = 0;
   private threshold = STOP_QUIET_RMS;
   private quietFrames = 0;
+  // True once a frame at or above the pause level arrives after the last cut.
+  private loudSinceCut = false;
   private stopped = false;
   private cuts = 0;
 
@@ -72,15 +74,18 @@ export class SpeechSegmenter {
     return segment;
   }
 
-  /** The audio after the last cut, or null when no segment was cut or cutting stopped. */
-  finish(): Float32Array | null {
+  /**
+   * The audio after the last cut, or null when no segment was cut or cutting stopped.
+   * quiet means no frame after the cut reached the pause level, so the tail is the rest of the pause the cut was placed in.
+   */
+  finish(): { tail: Float32Array; quiet: boolean } | null {
     if (this.stopped || this.cuts === 0) {
       this.clear();
       return null;
     }
     const tail = this.takePrefix(this.pendingSamples);
     this.clear();
-    return tail;
+    return { tail, quiet: !this.loudSinceCut };
   }
 
   // Returns the cut offset when this frame completes a pause in a long enough segment.
@@ -93,10 +98,12 @@ export class SpeechSegmenter {
       this.threshold = pauseThreshold(this.recentRms);
     }
     this.quietFrames = rms < this.threshold ? this.quietFrames + 1 : 0;
+    if (this.quietFrames === 0) this.loudSinceCut = true;
     const quietSamples = this.quietFrames * this.frameSamples;
     // The pause must start after the minimum length, so no segment is shorter than it.
     if (this.quietFrames >= this.pauseFrames && frameEnd - quietSamples >= this.minSamples) {
       this.quietFrames = 0;
+      this.loudSinceCut = false;
       this.cuts += 1;
       return frameEnd - Math.floor(quietSamples / 2);
     }
