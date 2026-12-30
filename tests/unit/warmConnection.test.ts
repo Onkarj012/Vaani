@@ -27,8 +27,8 @@ async function startServer(warmReply: WarmReply): Promise<LocalServer> {
       if (warmReply === "hang") return;
       if (warmReply === "drop") { req.socket.destroy(); return; }
       res.on("finish", () => { state.warmUpsFinished += 1; });
-      // Groq answers a keyless warm-up with a small 403 body; the body must be read for the socket to be reused.
-      const body = JSON.stringify({ error: { message: "Forbidden" } });
+      // Too big to sit in fetch's buffers, so the socket is free for reuse only if the warm-up reads the whole body.
+      const body = JSON.stringify({ error: { message: "x".repeat(4_000_000) } });
       res.writeHead(403, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) });
       res.end(req.method === "HEAD" ? undefined : body);
       return;
@@ -90,7 +90,8 @@ describe.each(Object.entries(providers))("%s warm-up", (_name, provider) => {
 
     await provider.post();
 
-    expect(server.warmUps[0]?.authorization).toBeUndefined();
+    // OPTIONS, because a GET would download OpenRouter's whole model list on every dictation.
+    expect(server.warmUps).toEqual([{ method: "OPTIONS", authorization: undefined }]);
     expect(server.sockets).toBe(1);
     expect(server.postSockets).toEqual([1]);
   });
