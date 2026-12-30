@@ -1,5 +1,5 @@
 import type { RecoveryReadiness } from "@shared/recoveryReadiness";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DictationEntry } from "@shared/types";
 import type { RecoveryEntryView, RecoveryStorageUsage } from "@shared/recovery";
 
@@ -80,41 +80,115 @@ export function useHistory() {
     return pollRecoveryReadiness(reload);
   }, [recoveryReadiness.state, reload]);
 
-  return {
+  const updateEntry = useCallback(async (id: string, cleanedText: string) => {
+    await window.vaani.updateHistoryEntry(id, cleanedText);
+    await reload();
+  }, [reload]);
+
+  const deleteEntry = useCallback(async (id: string) => {
+    await window.vaani.deleteEntry(id);
+    await reload();
+  }, [reload]);
+
+  const reinjectEntry = useCallback(async (id: string) => {
+    await window.vaani.reinjectEntry(id);
+  }, []);
+
+  const retryEntry = useCallback(async (id: string) => {
+    await window.vaani.retryHistoryEntry(id);
+    await reload();
+  }, [reload]);
+
+  const retryRecoveryTranscription = useCallback(
+    (id: string) => runRecoveryMutation(() => window.vaani.retryRecoveryTranscription(id), reload),
+    [reload],
+  );
+  const retryRecoveryFormatting = useCallback(
+    (id: string) => runRecoveryMutation(() => window.vaani.retryRecoveryFormatting(id), reload),
+    [reload],
+  );
+  const useRawRecoveryTranscript = useCallback(
+    (id: string) => runRecoveryMutation(() => window.vaani.useRawRecoveryTranscript(id), reload),
+    [reload],
+  );
+  const retryRecoveryInsertion = useCallback(
+    (id: string) => runRecoveryMutation(() => window.vaani.retryRecoveryInsertion(id), reload),
+    [reload],
+  );
+  const copyRecoveryEntry = useCallback((id: string) => window.vaani.copyRecoveryEntry(id), []);
+  const playRecoveryAudio = useCallback((id: string) => window.vaani.playRecoveryAudio(id), []);
+  const deleteRecoveryAudio = useCallback(async (id: string) => {
+    const result = await window.vaani.deleteRecoveryAudio(id);
+    await reload();
+    return result;
+  }, [reload]);
+  const discardRecoveryEntry = useCallback(async (id: string) => {
+    const result = await window.vaani.discardRecoveryEntry(id);
+    await reload();
+    return result;
+  }, [reload]);
+  const getRecoveryStorageUsage = useCallback(
+    (): Promise<RecoveryStorageUsage> => window.vaani.getRecoveryStorageUsage(),
+    [],
+  );
+  const cleanupRecoveryAudio = useCallback(async (): Promise<RecoveryStorageUsage> => {
+    const result = await window.vaani.cleanupRecoveryAudio();
+    await reload();
+    return result;
+  }, [reload]);
+  const clearRecoveryAudio = useCallback(async (): Promise<RecoveryStorageUsage> => {
+    const result = await window.vaani.clearRecoveryAudio();
+    await reload();
+    return result;
+  }, [reload]);
+  const clearAll = useCallback(async () => {
+    await window.vaani.clearHistory();
+    await reload();
+  }, [reload]);
+
+  return useMemo(() => ({
     entries,
     loading,
     reload,
-    updateEntry: async (id: string, cleanedText: string) => {
-      await window.vaani.updateHistoryEntry(id, cleanedText);
-      await reload();
-    },
-    deleteEntry: async (id: string) => {
-      await window.vaani.deleteEntry(id);
-      await reload();
-    },
-    reinjectEntry: async (id: string) => {
-      await window.vaani.reinjectEntry(id);
-    },
-    retryEntry: async (id: string) => {
-      await window.vaani.retryHistoryEntry(id);
-      await reload();
-    },
+    updateEntry,
+    deleteEntry,
+    reinjectEntry,
+    retryEntry,
     recoveryEntries,
     recoveryReadiness,
-    retryRecoveryTranscription: (id: string) => runRecoveryMutation(() => window.vaani.retryRecoveryTranscription(id), reload),
-    retryRecoveryFormatting: (id: string) => runRecoveryMutation(() => window.vaani.retryRecoveryFormatting(id), reload),
-    useRawRecoveryTranscript: (id: string) => runRecoveryMutation(() => window.vaani.useRawRecoveryTranscript(id), reload),
-    retryRecoveryInsertion: (id: string) => runRecoveryMutation(() => window.vaani.retryRecoveryInsertion(id), reload),
-    copyRecoveryEntry: (id: string) => window.vaani.copyRecoveryEntry(id),
-    playRecoveryAudio: (id: string) => window.vaani.playRecoveryAudio(id),
-    deleteRecoveryAudio: async (id: string) => { const result = await window.vaani.deleteRecoveryAudio(id); await reload(); return result; },
-    discardRecoveryEntry: async (id: string) => { const result = await window.vaani.discardRecoveryEntry(id); await reload(); return result; },
-    getRecoveryStorageUsage: (): Promise<RecoveryStorageUsage> => window.vaani.getRecoveryStorageUsage(),
-    cleanupRecoveryAudio: async (): Promise<RecoveryStorageUsage> => { const result = await window.vaani.cleanupRecoveryAudio(); await reload(); return result; },
-    clearRecoveryAudio: async (): Promise<RecoveryStorageUsage> => { const result = await window.vaani.clearRecoveryAudio(); await reload(); return result; },
-    clearAll: async () => {
-      await window.vaani.clearHistory();
-      await reload();
-    }
-  };
+    retryRecoveryTranscription,
+    retryRecoveryFormatting,
+    useRawRecoveryTranscript,
+    retryRecoveryInsertion,
+    copyRecoveryEntry,
+    playRecoveryAudio,
+    deleteRecoveryAudio,
+    discardRecoveryEntry,
+    getRecoveryStorageUsage,
+    cleanupRecoveryAudio,
+    clearRecoveryAudio,
+    clearAll,
+  }), [
+    entries,
+    loading,
+    reload,
+    updateEntry,
+    deleteEntry,
+    reinjectEntry,
+    retryEntry,
+    recoveryEntries,
+    recoveryReadiness,
+    retryRecoveryTranscription,
+    retryRecoveryFormatting,
+    useRawRecoveryTranscript,
+    retryRecoveryInsertion,
+    copyRecoveryEntry,
+    playRecoveryAudio,
+    deleteRecoveryAudio,
+    discardRecoveryEntry,
+    getRecoveryStorageUsage,
+    cleanupRecoveryAudio,
+    clearRecoveryAudio,
+    clearAll,
+  ]);
 }

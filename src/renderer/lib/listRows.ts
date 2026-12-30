@@ -1,16 +1,24 @@
 import type { Snippet } from "@shared/types";
 import type { ProofSummary } from "@renderer/lib/proofMarks";
 
-// Formats a history timestamp for the row's right-hand time label.
+const SHORT_MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const;
+
+// Formats a history timestamp for the row's right-hand time label without creating Intl formatters per row.
 export function historyTimeLabel(timestamp: string, now = new Date()): string {
   const date = new Date(timestamp);
-  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const daysAgo = Math.round((today.getTime() - day.getTime()) / 86_400_000);
+  if (Number.isNaN(date.getTime())) return "Invalid Date";
+  const hours = date.getHours();
+  const minutes = date.getMinutes();
+  const time = `${hours % 12 || 12}:${minutes < 10 ? `0${minutes}` : minutes} ${hours < 12 ? "AM" : "PM"}`;
+  const dayUtc = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const daysAgo = (todayUtc - dayUtc) / 86_400_000;
   if (daysAgo === 0) return time;
   if (daysAgo === 1) return `Yesterday, ${time}`;
-  return `${date.getDate()} ${date.toLocaleDateString("en-US", { month: "short" })}, ${time}`;
+  return `${date.getDate()} ${SHORT_MONTHS[date.getMonth()]}, ${time}`;
 }
 
 // Builds the compact change summary shown under a history transcript.

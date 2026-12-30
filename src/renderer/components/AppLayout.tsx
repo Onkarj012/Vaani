@@ -14,7 +14,7 @@ import {
   Sun,
   UserRound,
 } from "lucide-react";
-import { useVaaniUi } from "@renderer/context/vaani-ui";
+import { useVaaniDictation, useVaaniUi } from "@renderer/context/vaani-ui";
 import { useColorMode } from "@renderer/context/color-mode";
 import {
   SettingsPanelProvider,
@@ -112,7 +112,8 @@ function Navigation({ onSettings }: { onSettings: () => void }) {
 
 // Renders the app sidebar and live dictation card.
 function Sidebar({ onSettings }: { onSettings: () => void }) {
-  const { dictation, settings } = useVaaniUi();
+  const dictation = useVaaniDictation();
+  const { settings } = useVaaniUi();
   const [version, setVersion] = useState("");
   const [providerNames, setProviderNames] = useState<Record<string, string>>(
     {},

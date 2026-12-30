@@ -16,7 +16,7 @@ import { useVaaniUi } from "@renderer/context/vaani-ui";
 import { useDictateTip } from "@renderer/hooks/useDictateTip";
 import { deriveHomeStats } from "@renderer/lib/homeStats";
 import { countWords } from "@renderer/lib/historyDerivations";
-import { buildProof, summarizeProof } from "@renderer/lib/proofMarks";
+import { buildProof, compileProofOptions, summarizeProof } from "@renderer/lib/proofMarks";
 import { proofSummaryText } from "@renderer/lib/listRows";
 
 const APP_COLORS = [
@@ -75,10 +75,10 @@ export default function Dashboard() {
   >(null);
   const tip = useDictateTip(historyEntries.length);
   const recentItems = useMemo(() => {
-    const options = {
+    const options = compileProofOptions({
       fillers: [...settings.fillerWords, ...settings.extraFillerWords],
       corrections: settings.customCorrections,
-    };
+    });
     return historyItems.slice(0, 4).map((item) => {
       const entry = historyEntries.find((candidate) => candidate.id === item.id);
       const changes = entry ? proofSummaryText(summarizeProof(buildProof(entry.rawText, entry.cleanedText, options))) : "";

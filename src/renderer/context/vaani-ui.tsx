@@ -94,7 +94,6 @@ interface HistoryModel {
 interface VaaniUiContextValue {
   theme: ThemeId;
   setTheme: (theme: ThemeId) => void;
-  dictation: DictationState;
   settings: Settings;
   settingsLoading: boolean;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
@@ -140,6 +139,7 @@ interface VaaniUiContextValue {
 }
 
 const VaaniUiContext = createContext<VaaniUiContextValue | null>(null);
+const VaaniDictationContext = createContext<DictationState>({ status: "idle" });
 
 export function VaaniUiProvider({
   children,
@@ -300,80 +300,89 @@ export function VaaniUiProvider({
   }, [settings.snippets, updateSettings]);
 
   const localDay = useLocalDay();
-  const historyItems = useMemo(() => mapHistoryItems(history.entries), [history.entries, localDay]);
-  const wordHistory = useMemo(() => mapWordHistory(history.entries), [history.entries]);
-  const entryFacts = useMemo(() => computeEntryFacts(history.entries), [history.entries]);
-  const historyHaystack = useMemo(() => createHistoryHaystack(history.entries), [history.entries]);
-  const stats = useMemo(() => deriveStats(entryFacts), [entryFacts]);
-  const weeklyActivity = useMemo(() => deriveWeeklyActivity(entryFacts), [entryFacts]);
-  const dictionaryItems = useMemo(
-    () => mapDictionaryItems(settings.customCorrections ?? [], historyHaystack),
-    [historyHaystack, settings.customCorrections]
-  );
-  const userDictionary = useMemo(
-    () => mapUserDictionary(settings.customCorrections ?? []),
-    [settings.customCorrections]
-  );
-  const snippets = useMemo(
-    () => mapSnippets(settings.snippets ?? []),
-    [settings.snippets]
-  );
 
-  const value = useMemo<VaaniUiContextValue>(() => ({
-    theme,
-    setTheme,
-    dictation,
-    settings,
-    settingsLoading,
-    updateSettings,
-    settingsSaveError,
-    dismissSettingsSaveError,
-    resetSettings,
-    historyLoading: history.loading,
-    historyEntries: history.entries,
-    historyItems,
-    wordHistory,
-    stats,
-    weeklyActivity,
-    dictionaryItems,
-    userDictionary,
-    snippets,
-    reloadHistory: history.reload,
-    updateHistoryEntry: history.updateEntry,
-    deleteHistoryEntry: history.deleteEntry,
-    reinjectHistoryEntry: history.reinjectEntry,
-    retryHistoryEntry: history.retryEntry,
-    clearHistory: history.clearAll,
-    copyHistoryEntry,
-    recoveryEntries: history.recoveryEntries,
-    recoveryReadiness: history.recoveryReadiness,
-    retryRecoveryTranscription: history.retryRecoveryTranscription,
-    retryRecoveryFormatting: history.retryRecoveryFormatting,
-    useRawRecoveryTranscript: history.useRawRecoveryTranscript,
-    retryRecoveryInsertion: history.retryRecoveryInsertion,
-    copyRecoveryEntry: history.copyRecoveryEntry,
-    playRecoveryAudio: history.playRecoveryAudio,
-    deleteRecoveryAudio: history.deleteRecoveryAudio,
-    discardRecoveryEntry: history.discardRecoveryEntry,
-    getRecoveryStorageUsage: history.getRecoveryStorageUsage,
-    cleanupRecoveryAudio: history.cleanupRecoveryAudio,
-    clearRecoveryAudio: history.clearRecoveryAudio,
+  // Derived views are memoized lazily on read so pages like History never pay for unused Home/Dictionary scans on reload.
+  const value = useMemo<VaaniUiContextValue>(() => {
+    let cachedHistoryItems: HistoryItemView[] | undefined;
+    let cachedWordHistory: WordHistoryView[] | undefined;
+    let cachedEntryFacts: ReturnType<typeof computeEntryFacts> | undefined;
+    let cachedHistoryHaystack: string | undefined;
+    let cachedStats: StatsView | undefined;
+    let cachedWeeklyActivity: WeeklyActivityView[] | undefined;
+    let cachedDictionaryItems: DictionaryItemView[] | undefined;
+    let cachedUserDictionary: UserDictionaryView[] | undefined;
+    let cachedSnippets: SnippetView[] | undefined;
+
+    const getEntryFacts = () => (cachedEntryFacts ??= computeEntryFacts(history.entries));
+    const getHistoryHaystack = () => (cachedHistoryHaystack ??= createHistoryHaystack(history.entries));
+
+    return {
+      theme,
+      setTheme,
+      settings,
+      settingsLoading,
+      updateSettings,
+      settingsSaveError,
+      dismissSettingsSaveError,
+      resetSettings,
+      historyLoading: history.loading,
+      historyEntries: history.entries,
+      get historyItems() {
+        return (cachedHistoryItems ??= mapHistoryItems(history.entries));
+      },
+      get wordHistory() {
+        return (cachedWordHistory ??= mapWordHistory(history.entries));
+      },
+      get stats() {
+        return (cachedStats ??= deriveStats(getEntryFacts()));
+      },
+      get weeklyActivity() {
+        return (cachedWeeklyActivity ??= deriveWeeklyActivity(getEntryFacts()));
+      },
+      get dictionaryItems() {
+        return (cachedDictionaryItems ??= mapDictionaryItems(settings.customCorrections ?? [], getHistoryHaystack()));
+      },
+      get userDictionary() {
+        return (cachedUserDictionary ??= mapUserDictionary(settings.customCorrections ?? []));
+      },
+      get snippets() {
+        return (cachedSnippets ??= mapSnippets(settings.snippets ?? []));
+      },
+      reloadHistory: history.reload,
+      updateHistoryEntry: history.updateEntry,
+      deleteHistoryEntry: history.deleteEntry,
+      reinjectHistoryEntry: history.reinjectEntry,
+      retryHistoryEntry: history.retryEntry,
+      clearHistory: history.clearAll,
+      copyHistoryEntry,
+      recoveryEntries: history.recoveryEntries,
+      recoveryReadiness: history.recoveryReadiness,
+      retryRecoveryTranscription: history.retryRecoveryTranscription,
+      retryRecoveryFormatting: history.retryRecoveryFormatting,
+      useRawRecoveryTranscript: history.useRawRecoveryTranscript,
+      retryRecoveryInsertion: history.retryRecoveryInsertion,
+      copyRecoveryEntry: history.copyRecoveryEntry,
+      playRecoveryAudio: history.playRecoveryAudio,
+      deleteRecoveryAudio: history.deleteRecoveryAudio,
+      discardRecoveryEntry: history.discardRecoveryEntry,
+      getRecoveryStorageUsage: history.getRecoveryStorageUsage,
+      cleanupRecoveryAudio: history.cleanupRecoveryAudio,
+      clearRecoveryAudio: history.clearRecoveryAudio,
+      addDictionaryWord,
+      removeDictionaryWord,
+      addSnippet,
+      removeSnippet,
+      updateStatus,
+      checkForUpdates,
+      restartAndInstall,
+    };
+  }, [
     addDictionaryWord,
-    removeDictionaryWord,
-    addSnippet,
-    removeSnippet,
-    updateStatus,
-    checkForUpdates,
-    restartAndInstall,
-  }), [
-    addDictionaryWord,
     addSnippet,
     checkForUpdates,
     copyHistoryEntry,
-    dictation,
-    dictionaryItems,
     history,
-    historyItems,
+    localDay,
     removeDictionaryWord,
     removeSnippet,
     resetSettings,
@@ -381,19 +390,22 @@ export function VaaniUiProvider({
     settings,
     settingsLoading,
     setTheme,
-    snippets,
     theme,
     updateSettings,
     settingsSaveError,
     dismissSettingsSaveError,
     updateStatus,
-    userDictionary,
-    weeklyActivity,
-    wordHistory,
-    stats
   ]);
 
-  return <VaaniUiContext.Provider value={value}>{children}</VaaniUiContext.Provider>;
+  return (
+    <VaaniDictationContext.Provider value={dictation}>
+      <VaaniUiContext.Provider value={value}>{children}</VaaniUiContext.Provider>
+    </VaaniDictationContext.Provider>
+  );
+}
+
+export function useVaaniDictation(): DictationState {
+  return useContext(VaaniDictationContext);
 }
 
 export function useVaaniUi(): VaaniUiContextValue {
@@ -473,32 +485,23 @@ function formatLongDuration(durationSeconds: number): string {
   return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
 }
 
-function formatTerminalTimestamp(timestamp: string): string {
+const SHORT_MONTHS_UPPER = [
+  "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+  "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+] as const;
+
+function formatTerminalTimestamp(timestamp: string, now = new Date()): string {
   const date = new Date(timestamp);
-  const now = new Date();
-  if (isSameDay(date, now)) {
-    return date.toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false
-    });
-  }
-
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (isSameDay(date, yesterday)) {
-    return `YESTERDAY_${date.toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false
-    })}`;
-  }
-
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric"
-  }).toUpperCase();
+  if (Number.isNaN(date.getTime())) return "Invalid Date";
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  const ss = String(date.getSeconds()).padStart(2, "0");
+  const dayUtc = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const daysAgo = (todayUtc - dayUtc) / 86_400_000;
+  if (daysAgo === 0) return `${hh}:${mm}:${ss}`;
+  if (daysAgo === 1) return `YESTERDAY_${hh}:${mm}`;
+  return `${SHORT_MONTHS_UPPER[date.getMonth()]} ${date.getDate()}`;
 }
 
 function groupForTimestamp(timestamp: string, now = new Date()): string {

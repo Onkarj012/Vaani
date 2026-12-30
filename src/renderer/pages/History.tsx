@@ -1,4 +1,13 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Bug,
@@ -10,6 +19,7 @@ import {
 } from "lucide-react";
 import type { DictationEntry, DictationTrace } from "@shared/types";
 import { useVaaniUi } from "@renderer/context/vaani-ui";
+import { useLocalDay } from "@renderer/hooks/useLocalDay";
 import AppIcon from "@renderer/components/ui/AppIcon";
 import { Button } from "@renderer/components/ui/button";
 import { Tag } from "@renderer/components/ui/tag";
@@ -20,15 +30,79 @@ import { Textarea } from "@renderer/components/ui/input";
 import { formatHotkeyLabel } from "@renderer/components/HotkeyCapture";
 import {
   buildProof,
+  compileProofOptions,
   summarizeProof,
+  type CompiledProofOptions,
   type ProofToken,
 } from "@renderer/lib/proofMarks";
 import { historyTimeLabel, proofSummaryText } from "@renderer/lib/listRows";
+import {
+  computeRowTop,
+  computeSpacerGeometry,
+  computeVisibleWindowRange,
+  DEFAULT_HISTORY_ROW_HEIGHT,
+  DEFAULT_HISTORY_VIEWPORT_HEIGHT,
+  HISTORY_WINDOW_OVERSCAN,
+  shouldShiftWindow,
+  type HistoryWindowRange,
+} from "@renderer/lib/historyWindow";
 import SearchField from "@renderer/components/ui/SearchField";
 import { cn } from "@renderer/lib/utils";
 
 type HistoryFilter = "all" | "inserted" | "saved";
 type DetailTab = "proof" | "cleaned" | "raw";
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+interface CachedSummary {
+  rawText: string;
+  cleanedText: string;
+  summary: string;
+}
+
+interface CachedSearch {
+  cleanedText: string;
+  formattedText: string;
+  rawText: string;
+  appName: string | null;
+  cleanedLower: string;
+  fullLower: string | null;
+}
+
+// Returns entries newest-first without re-sorting when already in descending order.
+function sortEntriesDesc(entries: DictationEntry[]): DictationEntry[] {
+  const len = entries.length;
+  if (len <= 1) return entries;
+  let sorted = true;
+  let prev = Date.parse(entries[0]!.timestamp);
+  const timestamps = new Float64Array(len);
+  timestamps[0] = prev;
+  for (let i = 1; i < len; i++) {
+    const ts = Date.parse(entries[i]!.timestamp);
+    timestamps[i] = ts;
+    if (ts > prev) sorted = false;
+    prev = ts;
+  }
+  if (sorted) return entries;
+  const order = Array.from({ length: len }, (_, i) => i);
+  order.sort((a, b) => timestamps[b]! - timestamps[a]!);
+  return order.map((i) => entries[i]!);
+}
+
+// Finds the scroll container hosting the History section (AppLayout's <main> or nearest scrollable ancestor).
+function findScrollContainer(element: HTMLElement | null): HTMLElement | null {
+  if (!element) return null;
+  const main = element.closest("main");
+  if (main instanceof HTMLElement) return main;
+  let node = element.parentElement;
+  while (node) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll") return node;
+    node = node.parentElement;
+  }
+  return null;
+}
 
 // Renders the expandable history list and its selected dictation details.
 export default function History() {
@@ -39,6 +113,7 @@ export default function History() {
     deleteHistoryEntry,
     copyHistoryEntry,
   } = useVaaniUi();
+  const localDay = useLocalDay();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q") ?? "";
   const requestedEditId = searchParams.get("editEntryId");
@@ -52,48 +127,258 @@ export default function History() {
   >({});
   const processedEditId = useRef<string | null>(null);
 
-  const entries = useMemo(
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const scrollerRef = useRef<HTMLElement | null>(null);
+  const openArticleRef = useRef<HTMLElement | null>(null);
+  const firstCollapsedRef = useRef<HTMLElement | null>(null);
+  const sectionTopRef = useRef(220);
+  const viewportHeightRef = useRef(DEFAULT_HISTORY_VIEWPORT_HEIGHT);
+  const pendingScrollIndexRef = useRef<number | null>(null);
+
+  const [rowHeight, setRowHeight] = useState(DEFAULT_HISTORY_ROW_HEIGHT);
+  const [extraOpenHeight, setExtraOpenHeight] = useState(0);
+
+  const entries = useMemo(() => sortEntriesDesc(historyEntries), [historyEntries]);
+
+  const compiledOptions = useMemo(
     () =>
-      [...historyEntries].sort(
-        (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp),
-      ),
-    [historyEntries],
-  );
-  const options = useMemo(
-    () => ({
-      fillers: [...settings.fillerWords, ...settings.extraFillerWords],
-      corrections: settings.customCorrections,
-    }),
+      compileProofOptions({
+        fillers: [...settings.fillerWords, ...settings.extraFillerWords],
+        corrections: settings.customCorrections,
+      }),
     [
       settings.fillerWords,
       settings.extraFillerWords,
       settings.customCorrections,
     ],
   );
-  // Proof summaries are costly, so they are worked out once per history or settings change, not on every keystroke.
-  const lineSummaries = useMemo(
-    () =>
-      new Map(
-        entries.map((entry) => [
-          entry.id,
-          proofSummaryText(summarizeProof(buildProof(entry.rawText, entry.cleanedText, options))),
-        ]),
-      ),
-    [entries, options],
-  );
-  const visibleEntries = entries.filter((entry) => {
-    const filterMatches =
-      filter === "all" ||
-      (filter === "inserted" ? entry.injectionStatus === "injected" : entry.injectionStatus === "saved");
-    return (
-      filterMatches &&
-      (!query.trim() ||
-        `${entry.cleanedText} ${entry.formattedText} ${entry.rawText} ${entry.appName ?? ""}`
-          .toLocaleLowerCase()
-          .includes(query.trim().toLocaleLowerCase()))
+
+  // Proof summaries are computed lazily for visible rows and reused across history reloads.
+  const summaryCacheRef = useRef<{
+    options: CompiledProofOptions | null;
+    map: Map<string, CachedSummary>;
+  }>({ options: null, map: new Map() });
+  if (summaryCacheRef.current.options !== compiledOptions) {
+    summaryCacheRef.current.options = compiledOptions;
+    summaryCacheRef.current.map.clear();
+  }
+
+  const getLineSummary = (entry: DictationEntry): string => {
+    const cache = summaryCacheRef.current.map;
+    const cached = cache.get(entry.id);
+    if (
+      cached &&
+      cached.rawText === entry.rawText &&
+      cached.cleanedText === entry.cleanedText
+    ) {
+      return cached.summary;
+    }
+    const summary = proofSummaryText(
+      summarizeProof(buildProof(entry.rawText, entry.cleanedText, compiledOptions)),
     );
+    cache.set(entry.id, {
+      rawText: entry.rawText,
+      cleanedText: entry.cleanedText,
+      summary,
+    });
+    return summary;
+  };
+
+  // Search blobs are normalized lazily per entry and reused across keystrokes and reloads.
+  const searchCacheRef = useRef(new Map<string, CachedSearch>());
+
+  const visibleEntries = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (filter === "all" && !needle) return entries;
+    const cache = searchCacheRef.current;
+    return entries.filter((entry) => {
+      if (
+        filter === "inserted"
+          ? entry.injectionStatus !== "injected"
+          : filter === "saved" && entry.injectionStatus !== "saved"
+      ) {
+        return false;
+      }
+      if (!needle) return true;
+      let cached = cache.get(entry.id);
+      if (
+        !cached ||
+        cached.cleanedText !== entry.cleanedText ||
+        cached.formattedText !== entry.formattedText ||
+        cached.rawText !== entry.rawText ||
+        cached.appName !== entry.appName
+      ) {
+        cached = {
+          cleanedText: entry.cleanedText,
+          formattedText: entry.formattedText,
+          rawText: entry.rawText,
+          appName: entry.appName,
+          cleanedLower: entry.cleanedText.toLowerCase(),
+          fullLower: null,
+        };
+        cache.set(entry.id, cached);
+      }
+      if (cached.cleanedLower.includes(needle)) return true;
+      if (cached.fullLower === null) {
+        cached.fullLower = `${cached.cleanedLower} ${entry.formattedText.toLowerCase()} ${entry.rawText.toLowerCase()} ${(entry.appName ?? "").toLowerCase()}`;
+      }
+      return cached.fullLower.includes(needle);
+    });
+  }, [entries, filter, query]);
+
+  const counts = useMemo(() => {
+    let inserted = 0;
+    let saved = 0;
+    for (const entry of entries) {
+      if (entry.injectionStatus === "injected") inserted++;
+      else if (entry.injectionStatus === "saved") saved++;
+    }
+    return { all: entries.length, inserted, saved };
+  }, [entries]);
+
+  const openIndex = useMemo(
+    () => (openId ? visibleEntries.findIndex((entry) => entry.id === openId) : -1),
+    [visibleEntries, openId],
+  );
+  const selected = openIndex >= 0 ? visibleEntries[openIndex]! : null;
+
+  const [windowRange, setWindowRange] = useState<HistoryWindowRange>(() =>
+    computeVisibleWindowRange({
+      itemCount: visibleEntries.length,
+      scrollTop: 0,
+      sectionTop: sectionTopRef.current,
+      viewportHeight: DEFAULT_HISTORY_VIEWPORT_HEIGHT,
+      rowHeight: DEFAULT_HISTORY_ROW_HEIGHT,
+      openIndex: -1,
+      extraOpenHeight: 0,
+    }),
+  );
+  const windowRangeRef = useRef(windowRange);
+  windowRangeRef.current = windowRange;
+
+  const visibleCountRef = useRef(visibleEntries.length);
+  visibleCountRef.current = visibleEntries.length;
+  const openIndexRef = useRef(openIndex);
+  openIndexRef.current = openIndex;
+  const rowHeightRef = useRef(rowHeight);
+  rowHeightRef.current = rowHeight;
+  const extraOpenHeightRef = useRef(extraOpenHeight);
+  extraOpenHeightRef.current = extraOpenHeight;
+
+  const measureSectionTop = useCallback(() => {
+    const section = sectionRef.current;
+    const scroller = scrollerRef.current;
+    if (!section || !scroller) return;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const sectionRect = section.getBoundingClientRect();
+    const paddingTop = parseFloat(getComputedStyle(section).paddingTop) || 0;
+    sectionTopRef.current = Math.max(
+      0,
+      sectionRect.top - scrollerRect.top + scroller.scrollTop + section.clientTop + paddingTop,
+    );
+    if (scroller.clientHeight > 0) {
+      viewportHeightRef.current = scroller.clientHeight;
+    }
+  }, []);
+
+  const syncWindowFromScroll = useCallback((force: boolean) => {
+    const scroller = scrollerRef.current;
+    const input = {
+      itemCount: visibleCountRef.current,
+      scrollTop: scroller?.scrollTop ?? 0,
+      sectionTop: sectionTopRef.current,
+      viewportHeight: scroller?.clientHeight || viewportHeightRef.current,
+      rowHeight: rowHeightRef.current,
+      openIndex: openIndexRef.current,
+      extraOpenHeight: extraOpenHeightRef.current,
+    };
+    if (!force && !shouldShiftWindow(windowRangeRef.current, input)) return;
+    const next = computeVisibleWindowRange(input);
+    const prev = windowRangeRef.current;
+    if (next.start === prev.start && next.end === prev.end) return;
+    windowRangeRef.current = next;
+    setWindowRange(next);
+  }, []);
+
+  // Wire scroll and viewport resize listeners on the scroll container.
+  useIsomorphicLayoutEffect(() => {
+    const section = sectionRef.current;
+    const scroller = findScrollContainer(section);
+    scrollerRef.current = scroller;
+    if (!scroller) return;
+    measureSectionTop();
+    syncWindowFromScroll(true);
+
+    const onScroll = () => syncWindowFromScroll(false);
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => {
+        measureSectionTop();
+        syncWindowFromScroll(true);
+      });
+      ro.observe(scroller);
+    }
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      ro?.disconnect();
+    };
+  }, [measureSectionTop, syncWindowFromScroll]);
+
+  // Keep the window aligned when the list size changes or an editEntryId target scrolls into view.
+  useIsomorphicLayoutEffect(() => {
+    measureSectionTop();
+    const pendingIndex = pendingScrollIndexRef.current;
+    if (pendingIndex !== null && scrollerRef.current) {
+      pendingScrollIndexRef.current = null;
+      const targetTop = Math.max(
+        0,
+        sectionTopRef.current +
+          computeRowTop(pendingIndex, rowHeightRef.current, -1, 0) -
+          40,
+      );
+      scrollerRef.current.scrollTop = targetTop;
+      syncWindowFromScroll(true);
+      return;
+    }
+    syncWindowFromScroll(true);
+  }, [visibleEntries.length, measureSectionTop, syncWindowFromScroll]);
+
+  // Measure actual collapsed row height once from the first rendered collapsed row.
+  useIsomorphicLayoutEffect(() => {
+    const el = firstCollapsedRef.current;
+    if (!el) return;
+    const measured = Math.round(el.offsetHeight);
+    if (measured > 0 && measured !== rowHeightRef.current) {
+      rowHeightRef.current = measured;
+      setRowHeight(measured);
+    }
   });
-  const selected = visibleEntries.find((entry) => entry.id === openId) ?? null;
+
+  // Track the expanded row's extra height so spacers stay exact if the user scrolls past it.
+  useIsomorphicLayoutEffect(() => {
+    if (!openId) {
+      if (extraOpenHeightRef.current !== 0) {
+        extraOpenHeightRef.current = 0;
+        setExtraOpenHeight(0);
+      }
+      return;
+    }
+    const el = openArticleRef.current;
+    if (!el) return;
+    const update = () => {
+      const extra = Math.max(0, Math.round(el.offsetHeight - rowHeightRef.current));
+      if (extra !== extraOpenHeightRef.current) {
+        extraOpenHeightRef.current = extra;
+        setExtraOpenHeight(extra);
+      }
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [openId, detailTab, editing, traces]);
 
   useEffect(() => {
     // Forget the last request once its param is gone, so the same entry can be opened again.
@@ -102,13 +387,22 @@ export default function History() {
       return;
     }
     if (processedEditId.current === requestedEditId) return;
-    const entry = historyEntries.find((item) => item.id === requestedEditId);
-    if (!entry) return;
+    const targetIndex = entries.findIndex((item) => item.id === requestedEditId);
+    if (targetIndex < 0) return;
+    const entry = entries[targetIndex]!;
     processedEditId.current = requestedEditId;
     setFilter("all");
     setOpenId(entry.id);
     setDraft(entry.cleanedText);
     setEditing(true);
+    setExtraOpenHeight(0);
+    pendingScrollIndexRef.current = targetIndex;
+    const targetRange: HistoryWindowRange = {
+      start: Math.max(0, targetIndex - HISTORY_WINDOW_OVERSCAN),
+      end: Math.min(entries.length, targetIndex + 15 + HISTORY_WINDOW_OVERSCAN),
+    };
+    windowRangeRef.current = targetRange;
+    setWindowRange(targetRange);
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -118,7 +412,7 @@ export default function History() {
       },
       { replace: true },
     );
-  }, [requestedEditId, historyEntries, setSearchParams]);
+  }, [requestedEditId, entries, setSearchParams]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -146,46 +440,102 @@ export default function History() {
       .catch(() => setTraces((current) => ({ ...current, [traceId]: null })));
   }, [selected?.traceId, traces]);
 
-  const setQuery = (value: string) =>
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (value) next.set("q", value);
-        else next.delete("q");
-        return next;
-      },
-      { replace: true },
-    );
-  const counts = {
-    all: entries.length,
-    inserted: entries.filter((entry) => entry.injectionStatus === "injected")
-      .length,
-    saved: entries.filter((entry) => entry.injectionStatus === "saved").length,
-  };
-  const close = () => {
+  const setQuery = useCallback(
+    (value: string) =>
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          if (value) next.set("q", value);
+          else next.delete("q");
+          return next;
+        },
+        { replace: true },
+      ),
+    [setSearchParams],
+  );
+
+  const close = useCallback(() => {
     setOpenId(null);
     setEditing(false);
     setDraft("");
-  };
-  const saveEdit = () => {
+    setExtraOpenHeight(0);
+  }, []);
+
+  const handleToggleRow = useCallback((entry: DictationEntry) => {
+    setOpenId((current) => {
+      if (current === entry.id) {
+        setEditing(false);
+        setDraft("");
+        setExtraOpenHeight(0);
+        return null;
+      }
+      setDraft(entry.cleanedText);
+      setEditing(false);
+      setDetailTab("proof");
+      setExtraOpenHeight(0);
+      return entry.id;
+    });
+  }, []);
+
+  const saveEdit = useCallback(() => {
     if (!selected) return;
     void updateHistoryEntry(selected.id, draft);
     setEditing(false);
-  };
-  const deleteEntry = () => {
+  }, [selected, draft, updateHistoryEntry]);
+
+  const deleteEntry = useCallback(() => {
     if (!selected) return;
     void deleteHistoryEntry(selected.id);
     close();
-  };
-  const exportReport = async (entry: DictationEntry) => {
+  }, [selected, deleteHistoryEntry, close]);
+
+  const exportReport = useCallback(async (entry: DictationEntry) => {
     const report = await window.vaani.exportBugReport(entry.id);
     await window.vaani.copyText(JSON.stringify(report, null, 2));
-  };
-  const proof = selected
-    ? buildProof(selected.rawText, selected.cleanedText, options)
-    : [];
-  const summary = summarizeProof(proof);
+  }, []);
+
+  const proof = useMemo(
+    () =>
+      selected
+        ? buildProof(selected.rawText, selected.cleanedText, compiledOptions)
+        : [],
+    [selected, compiledOptions],
+  );
+  const summary = useMemo(() => summarizeProof(proof), [proof]);
   const trace = selected?.traceId ? traces[selected.traceId] : undefined;
+  const now = useMemo(() => new Date(), [localDay]);
+
+  // Ensure the rendered slice immediately fills the viewport when expanding from a shorter filtered list.
+  const effectiveRange = useMemo(() => {
+    const count = visibleEntries.length;
+    if (count === 0) return { start: 0, end: 0 };
+    const minWindow = Math.ceil(viewportHeightRef.current / Math.max(1, rowHeight)) + HISTORY_WINDOW_OVERSCAN;
+    if (
+      windowRange.start >= count ||
+      (windowRange.end - windowRange.start < minWindow && windowRange.end < count)
+    ) {
+      return computeVisibleWindowRange({
+        itemCount: count,
+        scrollTop: scrollerRef.current?.scrollTop ?? 0,
+        sectionTop: sectionTopRef.current,
+        viewportHeight: viewportHeightRef.current,
+        rowHeight,
+        openIndex,
+        extraOpenHeight,
+      });
+    }
+    return windowRange;
+  }, [visibleEntries.length, windowRange, rowHeight, openIndex, extraOpenHeight]);
+
+  const geometry = computeSpacerGeometry(
+    effectiveRange,
+    visibleEntries.length,
+    rowHeight,
+    openIndex,
+    extraOpenHeight,
+  );
+  const renderedEntries = visibleEntries.slice(geometry.start, geometry.end);
+  let assignedCollapsedMeasure = false;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -214,6 +564,7 @@ export default function History() {
         />
       </div>
       <section
+        ref={sectionRef}
         aria-label="Dictations"
         className="min-h-0 flex-1 overflow-y-auto rounded-card border border-line bg-card p-1.5"
       >
@@ -224,205 +575,291 @@ export default function History() {
               : `No dictations yet. ${settings.dictationMode === "toggle" ? "Press" : "Hold"} ${formatHotkeyLabel(settings.primaryHotkey)} anywhere to start.`}
           </p>
         ) : (
-          visibleEntries.map((entry) => {
-            const isOpen = entry.id === openId;
-            const app = entry.appName?.trim() || "Unknown app";
-            const time = historyTimeLabel(entry.timestamp);
-            const lineSummary = lineSummaries.get(entry.id) ?? "";
-            return (
-              <article
-                key={entry.id}
-                className={cn("rounded-[18px]", isOpen && "bg-surface")}
-              >
-                <button
-                  type="button"
-                  aria-expanded={isOpen}
-                  aria-controls={`history-${entry.id}`}
-                  onClick={() => {
-                    if (isOpen) close();
-                    else {
-                      setOpenId(entry.id);
-                      setDraft(entry.cleanedText);
-                      setEditing(false);
-                      setDetailTab("proof");
-                    }
-                  }}
-                  className={cn(
-                    "grid w-full grid-cols-[30px_minmax(0,1fr)_auto_136px_16px] items-center gap-3.5 rounded-[18px] px-3.5 py-[11px] text-left hover:bg-surface @max-[720px]/main:grid-cols-[30px_minmax(0,1fr)_auto_16px] @max-[720px]/main:[&_.history-time]:hidden",
-                    isOpen && "hover:bg-transparent",
-                  )}
+          <>
+            {geometry.topSpacer > 0 && (
+              <div aria-hidden="true" style={{ height: geometry.topSpacer }} />
+            )}
+            {renderedEntries.map((entry) => {
+              const isOpen = entry.id === openId;
+              const time = historyTimeLabel(entry.timestamp, now);
+              const lineSummary = getLineSummary(entry);
+              let measureRef: React.Ref<HTMLElement> | undefined;
+              if (isOpen) {
+                measureRef = openArticleRef;
+              } else if (!assignedCollapsedMeasure) {
+                assignedCollapsedMeasure = true;
+                measureRef = firstCollapsedRef;
+              }
+              return (
+                <HistoryRow
+                  key={entry.id}
+                  articleRef={measureRef}
+                  entry={entry}
+                  isOpen={isOpen}
+                  time={time}
+                  lineSummary={lineSummary}
+                  onToggle={handleToggleRow}
                 >
-                  <AppIcon name={app} bundleId={entry.appBundleId} size={30} />
-                  <span className="min-w-0">
-                    <span className="block truncate text-[14px] font-medium text-ink">
-                      {entry.cleanedText.split("\n")[0] || "Empty dictation"}
-                    </span>
-                    <span className="mt-1 block truncate text-xs text-muted">
-                      {app}
-                      <span className="hidden @max-[720px]/main:inline">
-                        {" "}
-                        · {time}
-                      </span>
-                      {lineSummary && (
-                        <>
-                          {" "}
-                          · <span className="text-accent-ink">✎ {lineSummary}</span>
-                        </>
-                      )}
-                    </span>
-                  </span>
-                  {entry.injectionStatus === "saved" ? (
-                    <Tag tone="butter">Saved</Tag>
-                  ) : (
-                    <span />
-                  )}
-                  <span className="history-time whitespace-nowrap text-right text-xs text-muted">
-                    {time}
-                  </span>
-                  <ChevronDown
-                    size={15}
-                    className={cn(
-                      "text-faint transition-transform",
-                      isOpen && "rotate-180",
-                    )}
-                  />
-                </button>
-                {isOpen && (
-                  <div
-                    id={`history-${entry.id}`}
-                    role="region"
-                    aria-label={`${app} dictation, ${time}`}
-                    className="grid gap-2 px-4 pb-5 pl-[58px] @max-[720px]/main:pl-4"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center justify-between gap-3">
-                        <Segmented
-                          value={detailTab}
-                          onChange={(value) => setDetailTab(value as DetailTab)}
-                          options={[
-                            { value: "proof", label: "Proof" },
-                            {
-                              value: "cleaned",
-                              label: "Cleaned",
-                            },
-                            { value: "raw", label: "Raw" },
-                          ]}
-                        />
-                        <span className="label-meta text-[10px] text-faint">
-                          {detailTab === "proof"
-                            ? "What Vaani changed"
-                            : detailTab === "raw"
-                              ? "Before cleanup"
-                              : "What was typed"}
-                        </span>
-                      </div>
-                      {editing ? (
-                        <div className="mt-3 rounded-[18px] border border-line bg-card p-4">
-                          <Textarea
-                            aria-label="Edit dictation text"
-                            value={draft}
-                            onChange={(event) => setDraft(event.target.value)}
-                            rows={5}
-                            className="resize-y"
-                          />
-                          <div className="mt-3 flex justify-end gap-2">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setEditing(false);
-                                setDraft(entry.cleanedText);
-                              }}
-                            >
-                              Cancel
-                            </Button>
-                            <Button size="sm" onClick={saveEdit}>
-                              <Check />
-                              Save
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="my-3 rounded-[20px] border border-line bg-card p-5">
-                          <div
-                            className={cn(
-                              "min-h-[54px] whitespace-pre-line text-[16.5px] leading-[1.7] text-ink",
-                              detailTab === "raw" &&
-                                "font-mono text-sm text-muted",
-                            )}
-                          >
-                            {detailTab === "raw" ? (
-                              entry.rawText
-                            ) : detailTab === "cleaned" ? (
-                              entry.cleanedText
-                            ) : (
-                              <ProofText tokens={proof} />
-                            )}
-                          </div>
-                          {detailTab === "proof" && (
-                            <ProofLegend summary={summary} />
-                          )}
-                        </div>
-                      )}
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            void copyHistoryEntry(entry.cleanedText)
-                          }
-                        >
-                          <Copy />
-                          Copy
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="default"
-                          disabled={editing}
-                          onClick={() => {
-                            setDraft(entry.cleanedText);
-                            setEditing(true);
-                          }}
-                        >
-                          <Pencil />
-                          Edit
-                        </Button>
-                        <span className="flex-1" />
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          aria-label="Delete dictation"
-                          onClick={deleteEntry}
-                        >
-                          <Trash2 />
-                          Delete
-                        </Button>
-                      </div>
-                    </div>
-                    <details className="min-w-0">
-                      <summary className="w-fit cursor-pointer rounded-full py-1 text-xs font-semibold text-muted hover:text-ink">
-                        Diagnostics
-                      </summary>
-                      <Diagnostics
-                        entry={entry}
-                        trace={trace === "loading" ? undefined : trace}
-                      />
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="mt-2"
-                        onClick={() => void exportReport(entry)}
-                      >
-                        <Bug />
-                        Copy bug report
-                      </Button>
-                    </details>
-                  </div>
-                )}
-              </article>
-            );
-          })
+                  {isOpen ? (
+                    <HistoryRowDetail
+                      entry={entry}
+                      time={time}
+                      detailTab={detailTab}
+                      onDetailTabChange={setDetailTab}
+                      editing={editing}
+                      draft={draft}
+                      onDraftChange={setDraft}
+                      onStartEdit={() => {
+                        setDraft(entry.cleanedText);
+                        setEditing(true);
+                      }}
+                      onCancelEdit={() => {
+                        setEditing(false);
+                        setDraft(entry.cleanedText);
+                      }}
+                      onSaveEdit={saveEdit}
+                      onCopy={() => void copyHistoryEntry(entry.cleanedText)}
+                      onDelete={deleteEntry}
+                      onExportReport={() => void exportReport(entry)}
+                      proof={proof}
+                      summary={summary}
+                      trace={trace === "loading" ? undefined : trace}
+                    />
+                  ) : null}
+                </HistoryRow>
+              );
+            })}
+            {geometry.bottomSpacer > 0 && (
+              <div aria-hidden="true" style={{ height: geometry.bottomSpacer }} />
+            )}
+          </>
         )}
       </section>
+    </div>
+  );
+}
+
+const HistoryRow = memo(function HistoryRow({
+  articleRef,
+  entry,
+  isOpen,
+  time,
+  lineSummary,
+  onToggle,
+  children,
+}: {
+  articleRef?: React.Ref<HTMLElement>;
+  entry: DictationEntry;
+  isOpen: boolean;
+  time: string;
+  lineSummary: string;
+  onToggle: (entry: DictationEntry) => void;
+  children?: React.ReactNode;
+}) {
+  const app = entry.appName?.trim() || "Unknown app";
+  const firstLineEnd = entry.cleanedText.indexOf("\n");
+  const firstLine =
+    firstLineEnd >= 0 ? entry.cleanedText.slice(0, firstLineEnd) : entry.cleanedText;
+
+  return (
+    <article
+      ref={articleRef}
+      className={cn("rounded-[18px]", isOpen && "bg-surface")}
+    >
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls={`history-${entry.id}`}
+        onClick={() => onToggle(entry)}
+        className={cn(
+          "grid w-full grid-cols-[30px_minmax(0,1fr)_auto_136px_16px] items-center gap-3.5 rounded-[18px] px-3.5 py-[11px] text-left hover:bg-surface @max-[720px]/main:grid-cols-[30px_minmax(0,1fr)_auto_16px] @max-[720px]/main:[&_.history-time]:hidden",
+          isOpen && "hover:bg-transparent",
+        )}
+      >
+        <AppIcon name={app} bundleId={entry.appBundleId} size={30} />
+        <span className="min-w-0">
+          <span className="block truncate text-[14px] font-medium text-ink">
+            {firstLine || "Empty dictation"}
+          </span>
+          <span className="mt-1 block truncate text-xs text-muted">
+            {app}
+            <span className="hidden @max-[720px]/main:inline">
+              {" "}
+              · {time}
+            </span>
+            {lineSummary && (
+              <>
+                {" "}
+                · <span className="text-accent-ink">✎ {lineSummary}</span>
+              </>
+            )}
+          </span>
+        </span>
+        {entry.injectionStatus === "saved" ? (
+          <Tag tone="butter">Saved</Tag>
+        ) : (
+          <span />
+        )}
+        <span className="history-time whitespace-nowrap text-right text-xs text-muted">
+          {time}
+        </span>
+        <ChevronDown
+          size={15}
+          className={cn(
+            "text-faint transition-transform",
+            isOpen && "rotate-180",
+          )}
+        />
+      </button>
+      {children}
+    </article>
+  );
+});
+
+function HistoryRowDetail({
+  entry,
+  time,
+  detailTab,
+  onDetailTabChange,
+  editing,
+  draft,
+  onDraftChange,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onCopy,
+  onDelete,
+  onExportReport,
+  proof,
+  summary,
+  trace,
+}: {
+  entry: DictationEntry;
+  time: string;
+  detailTab: DetailTab;
+  onDetailTabChange: (tab: DetailTab) => void;
+  editing: boolean;
+  draft: string;
+  onDraftChange: (value: string) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
+  onSaveEdit: () => void;
+  onCopy: () => void;
+  onDelete: () => void;
+  onExportReport: () => void;
+  proof: ProofToken[];
+  summary: ReturnType<typeof summarizeProof>;
+  trace: DictationTrace | null | undefined;
+}) {
+  const app = entry.appName?.trim() || "Unknown app";
+  return (
+    <div
+      id={`history-${entry.id}`}
+      role="region"
+      aria-label={`${app} dictation, ${time}`}
+      className="grid gap-2 px-4 pb-5 pl-[58px] @max-[720px]/main:pl-4"
+    >
+      <div className="min-w-0">
+        <div className="flex items-center justify-between gap-3">
+          <Segmented
+            value={detailTab}
+            onChange={(value) => onDetailTabChange(value as DetailTab)}
+            options={[
+              { value: "proof", label: "Proof" },
+              {
+                value: "cleaned",
+                label: "Cleaned",
+              },
+              { value: "raw", label: "Raw" },
+            ]}
+          />
+          <span className="label-meta text-[10px] text-faint">
+            {detailTab === "proof"
+              ? "What Vaani changed"
+              : detailTab === "raw"
+                ? "Before cleanup"
+                : "What was typed"}
+          </span>
+        </div>
+        {editing ? (
+          <div className="mt-3 rounded-[18px] border border-line bg-card p-4">
+            <Textarea
+              aria-label="Edit dictation text"
+              value={draft}
+              onChange={(event) => onDraftChange(event.target.value)}
+              rows={5}
+              className="resize-y"
+            />
+            <div className="mt-3 flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={onCancelEdit}>
+                Cancel
+              </Button>
+              <Button size="sm" onClick={onSaveEdit}>
+                <Check />
+                Save
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="my-3 rounded-[20px] border border-line bg-card p-5">
+            <div
+              className={cn(
+                "min-h-[54px] whitespace-pre-line text-[16.5px] leading-[1.7] text-ink",
+                detailTab === "raw" && "font-mono text-sm text-muted",
+              )}
+            >
+              {detailTab === "raw" ? (
+                entry.rawText
+              ) : detailTab === "cleaned" ? (
+                entry.cleanedText
+              ) : (
+                <ProofText tokens={proof} />
+              )}
+            </div>
+            {detailTab === "proof" && <ProofLegend summary={summary} />}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Button size="sm" onClick={onCopy}>
+            <Copy />
+            Copy
+          </Button>
+          <Button
+            size="sm"
+            variant="default"
+            disabled={editing}
+            onClick={onStartEdit}
+          >
+            <Pencil />
+            Edit
+          </Button>
+          <span className="flex-1" />
+          <Button
+            size="sm"
+            variant="danger"
+            aria-label="Delete dictation"
+            onClick={onDelete}
+          >
+            <Trash2 />
+            Delete
+          </Button>
+        </div>
+      </div>
+      <details className="min-w-0">
+        <summary className="w-fit cursor-pointer rounded-full py-1 text-xs font-semibold text-muted hover:text-ink">
+          Diagnostics
+        </summary>
+        <Diagnostics entry={entry} trace={trace} />
+        <Button
+          size="sm"
+          variant="ghost"
+          className="mt-2"
+          onClick={onExportReport}
+        >
+          <Bug />
+          Copy bug report
+        </Button>
+      </details>
     </div>
   );
 }
@@ -550,7 +987,9 @@ function Diagnostics({
     {
       label: "Target",
       value: trace?.targetAppName ?? entry.appName ?? undefined,
-      detail: insertMethodLabel(trace?.injectionMethod ?? entry.injectionMethod ?? undefined),
+      detail: insertMethodLabel(
+        trace?.injectionMethod ?? entry.injectionMethod ?? undefined,
+      ),
     },
     {
       label: "Speech to text",
