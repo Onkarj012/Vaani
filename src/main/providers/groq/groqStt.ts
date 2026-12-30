@@ -109,11 +109,13 @@ export const GroqSttProvider: TranscriptionProvider = {
 };
 
 // Opens a connection to Groq ahead of the real request, so the clip upload skips the TCP and TLS setup.
-export function warmGroqConnection(): void {
-  void fetch(`${GROQ_BASE_URL}/models`, {
-    method: "HEAD",
+// OPTIONS, not HEAD: fetch closes the socket after a HEAD reply. Groq answers a keyless OPTIONS with a small 403,
+// and reading that body puts the socket back in the pool.
+export function warmGroqConnection(): Promise<void> {
+  return fetch(`${GROQ_BASE_URL}/models`, {
+    method: "OPTIONS",
     signal: AbortSignal.timeout(WARM_UP_TIMEOUT_MS),
-  }).catch(() => undefined);
+  }).then((response) => response.arrayBuffer()).then(() => undefined, () => undefined);
 }
 
 function averageNumber(values: Array<number | undefined>): number | null {
