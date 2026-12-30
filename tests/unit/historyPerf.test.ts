@@ -13,6 +13,7 @@ import {
   computeVisibleWindowRange,
   shouldShiftWindow,
 } from "@renderer/lib/historyWindow";
+import * as localDayHook from "@renderer/hooks/useLocalDay";
 import * as proofMarks from "@renderer/lib/proofMarks";
 
 vi.mock("@renderer/lib/proofMarks", async (importOriginal) => {
@@ -279,5 +280,71 @@ describe("History window geometry", () => {
     expect(atEnd.end).toBe(2000);
     expect(atEnd.start).toBeGreaterThan(1950);
     expect(computeRowTop(1800, 63, -1, 0)).toBe(1800 * 63);
+  });
+});
+
+describe("History midnight day rollover", () => {
+  it("subscribes to useLocalDay directly and updates row time labels from clock-only to Yesterday after midnight", () => {
+    vi.useFakeTimers();
+    try {
+      const useLocalDaySpy = vi.spyOn(localDayHook, "useLocalDay");
+      const entryDate = new Date(2026, 10, 7, 23, 41, 0);
+      const entries = [makeEntry(0, entryDate)];
+      const noopAsync = async () => {};
+      const noopBool = async () => false;
+      const noopUsage = async () => ({ bytes: 0, sessions: 0 });
+      const renderOnce = () =>
+        renderToStaticMarkup(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ["/app/history"] },
+            React.createElement(VaaniUiProvider, {
+              children: React.createElement(History),
+              dictation: { status: "idle" },
+              settings: makeSettings(),
+              settingsLoading: false,
+              updateSettings: noopAsync,
+              settingsSaveError: null,
+              dismissSettingsSaveError: () => {},
+              history: {
+                entries,
+                loading: false,
+                reload: noopAsync,
+                updateEntry: noopAsync,
+                deleteEntry: noopAsync,
+                reinjectEntry: noopAsync,
+                retryEntry: noopAsync,
+                clearAll: noopAsync,
+                recoveryEntries: [],
+                recoveryReadiness: { state: "ready", entryCount: 0 },
+                retryRecoveryTranscription: noopAsync,
+                retryRecoveryFormatting: noopAsync,
+                useRawRecoveryTranscript: noopAsync,
+                retryRecoveryInsertion: noopAsync,
+                copyRecoveryEntry: noopBool,
+                playRecoveryAudio: noopBool,
+                deleteRecoveryAudio: noopBool,
+                discardRecoveryEntry: noopBool,
+                getRecoveryStorageUsage: noopUsage,
+                cleanupRecoveryAudio: noopUsage,
+                clearRecoveryAudio: noopUsage,
+              },
+            }),
+          ),
+        );
+
+      vi.setSystemTime(new Date(2026, 10, 7, 23, 59, 0));
+      const beforeMidnight = renderOnce();
+      expect(beforeMidnight).toContain(">11:41 PM<");
+      expect(beforeMidnight).not.toContain("Yesterday, 11:41 PM");
+      // Called by both VaaniUiProvider and History itself (so History does not depend on shared context).
+      expect(useLocalDaySpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+      vi.setSystemTime(new Date(2026, 10, 8, 0, 2, 0));
+      const afterMidnight = renderOnce();
+      expect(afterMidnight).toContain(">Yesterday, 11:41 PM<");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
