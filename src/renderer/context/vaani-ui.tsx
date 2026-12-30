@@ -18,6 +18,7 @@ import {
   createHistoryHaystack,
   deriveStats,
   deriveWeeklyActivity,
+  formatEnUs,
   formatHistoryTime,
   mapDictionaryItems,
   type DictionaryItemView,
@@ -473,32 +474,24 @@ function formatLongDuration(durationSeconds: number): string {
   return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
 }
 
-function formatTerminalTimestamp(timestamp: string): string {
+const TERMINAL_CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false };
+const TERMINAL_SHORT_CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hour12: false };
+const TERMINAL_DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+
+export function formatTerminalTimestamp(timestamp: string): string {
   const date = new Date(timestamp);
   const now = new Date();
   if (isSameDay(date, now)) {
-    return date.toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false
-    });
+    return formatEnUs(date, TERMINAL_CLOCK);
   }
 
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (isSameDay(date, yesterday)) {
-    return `YESTERDAY_${date.toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false
-    })}`;
+    return `YESTERDAY_${formatEnUs(date, TERMINAL_SHORT_CLOCK)}`;
   }
 
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric"
-  }).toUpperCase();
+  return formatEnUs(date, TERMINAL_DAY).toUpperCase();
 }
 
 function groupForTimestamp(timestamp: string, now = new Date()): string {
