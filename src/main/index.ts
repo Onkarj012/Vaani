@@ -458,6 +458,8 @@ async function bootstrap(): Promise<void> {
   const rendererRecorder = new RecorderWindowController(() => ({
     micDeviceId: settings.get().micDeviceId,
     preWarmMic: settings.get().preWarmMic,
+    // Only the browser recorder cuts segments. Native capture always sends the whole clip.
+    transcribeWhileSpeaking: settings.get().transcribeWhileSpeaking,
     captureBackend: settings.get().captureBackend,
     captureProcessing: settings.get().captureProcessing,
   }));

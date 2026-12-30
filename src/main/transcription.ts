@@ -664,12 +664,26 @@ function sliceRmsFramesForSamples(clip: AudioClip, startSample: number, endSampl
 }
 
 function mergeChunkedTranscriptionResults(results: TranscriptionResult[], chunks: AudioClip[]): TranscriptionResult {
+  return combineTranscriptionResults(results, chunks, mergeTranscriptParts(results.map(result => result.rawText)), STT_CHUNK_OVERLAP_SECONDS);
+}
+
+/** Joins the texts of back-to-back parts of one recording in order. Parts do not overlap, so no words are dropped at a join. */
+export function joinSegmentResults(results: TranscriptionResult[], clips: AudioClip[]): TranscriptionResult {
+  const rawText = results.map(result => result.rawText.trim()).filter(Boolean).reduce(joinTranscriptText, "");
+  // Only parts with text count toward quality; an empty tail is silence after the last cut.
+  const spoken = results.filter(result => result.rawText.trim());
+  return {
+    ...combineTranscriptionResults(spoken.length > 0 ? spoken : results, clips, rawText, 0),
+    providerAttempts: results.flatMap(result => result.providerAttempts ?? []),
+  };
+}
+
+function combineTranscriptionResults(results: TranscriptionResult[], chunks: AudioClip[], rawText: string, overlapSeconds: number): TranscriptionResult {
   const first = results[0];
   if (!first) {
     return { rawText: "", formattedText: "", language: null };
   }
 
-  const rawText = mergeTranscriptParts(results.map(result => result.rawText));
   const qualities = results.map(result => result.quality).filter((quality): quality is NonNullable<TranscriptionResult["quality"]> => !!quality);
   const segmentCount = qualities.reduce((sum, quality) => sum + (quality.segmentCount ?? 0), 0);
   const segmentNoSpeechProbabilities = qualities.flatMap(quality => quality.segmentNoSpeechProbabilities ?? []);
@@ -689,7 +703,7 @@ function mergeChunkedTranscriptionResults(results: TranscriptionResult[], chunks
         transcriptLength: rawText.length,
         chunkCount: chunks.length,
         chunkDurationsSeconds: chunks.map(chunk => Number(chunk.durationSeconds.toFixed(3))),
-        chunkOverlapSeconds: STT_CHUNK_OVERLAP_SECONDS,
+        chunkOverlapSeconds: overlapSeconds,
       }
       : first.quality,
   };

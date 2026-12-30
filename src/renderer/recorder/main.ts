@@ -1,6 +1,6 @@
 import { waveformHeight } from "@renderer/recorder/waveform";
 import { levelFromRms } from "@shared/audioLevel";
-import type { AudioInputDevice, MacOSPermissionState, AudioClip, AudioVisualFrame, CaptureTrackSettings, RecorderCommand, RecorderConfig, RecorderFailure, RecorderSubmission } from "@shared/types";
+import type { AudioInputDevice, MacOSPermissionState, AudioClip, AudioVisualFrame, CaptureTrackSettings, RecorderCommand, RecorderConfig, RecorderFailure, RecorderSpeechSegment, RecorderSubmission } from "@shared/types";
 import { captureProcessingConstraints, chooseRecorderDeviceId } from "./deviceSelection";
 import {
   PcmRingBuffer,
@@ -11,6 +11,7 @@ import {
 } from "./pcmUtils";
 import pcmWorkletUrl from "./pcmWorklet.ts?url";
 import { quietThresholdFromNoise, trailingRms, waitForRendererDrain } from "@shared/recorderTail";
+import { SpeechSegmenter } from "@shared/speechSegmenter";
 
 const FRAME_REPORT_INTERVAL_MS = 50;
 const VISUAL_BAR_COUNT = 9;
@@ -29,6 +30,7 @@ declare global {
       onPauseCapture: (cb: (payload: RecorderCommand) => void) => () => void;
       onResumeCapture: (cb: (payload: RecorderCommand) => void) => () => void;
       submitAudioClip: (payload: RecorderSubmission) => Promise<void>;
+      submitSpeechSegment: (payload: RecorderSpeechSegment) => Promise<void>;
       reportRecorderReady: () => Promise<void>;
       reportRecorderStarted: (sessionId: string) => Promise<void>;
       reportAudioFrame: (frame: AudioVisualFrame) => Promise<void>;
@@ -61,6 +63,8 @@ let currentConfig: RecorderConfig = { preWarmMic: false };
 let captureConfigKey: string | null = null;
 let capturePromise: Promise<void> | null = null;
 let sessionChunks: Float32Array[] = [];
+// Cuts the session at pauses when transcribe-while-speaking is on. It sees exactly the samples sessionChunks gets.
+let segmenter: SpeechSegmenter | null = null;
 let lastFrameAt = 0;
 let lastLoudFrameAt = 0;
 // Each frame's arrival time and RMS for the current session. The stop tail reads its quiet level from these.
@@ -155,9 +159,11 @@ async function startRecording({ sessionId, config }: RecorderCommand): Promise<v
     }
 
     const sampleRate = audioContext?.sampleRate ?? DEFAULT_INPUT_SAMPLE_RATE;
+    segmenter = currentConfig.transcribeWhileSpeaking ? new SpeechSegmenter(sampleRate) : null;
     const preRoll = trimLeadingSilence(ringBuffer.snapshot(Math.floor(sampleRate * PRE_ROLL_MS / 1000)), sampleRate);
     if (preRoll.length > 0) {
       sessionChunks.push(preRoll);
+      feedSegmenter(sessionId, preRoll, sampleRate);
     }
 
     pendingStarts.delete(sessionId);
@@ -189,6 +195,9 @@ async function stopRecording(sessionId: string): Promise<void> {
 
   const inputRate = audioContext?.sampleRate ?? DEFAULT_INPUT_SAMPLE_RATE;
   const chunksAtStop = sessionChunks.slice();
+  const speechSegmentCount = segmenter?.segmentCount ?? 0;
+  const speechTail = segmenter?.finish() ?? null;
+  segmenter = null;
   const lastFrameAfterStopMs = lastFrameAt ? lastFrameAt - stopRequestedAt : 0;
   const captureSettings = readCaptureSettings(stream);
   // Mic teardown runs while the clip is finalized and sent. The submit call waits for the whole dictation, so it can't go first.
@@ -207,7 +216,7 @@ async function stopRecording(sessionId: string): Promise<void> {
   await window.__VAANI_RECORDER__.submitAudioClip({ sessionId, clip, captureSettings, tailMetrics: {
     lastFrameAfterStopMs,
     trailingRms: trailingRms(mergePcmChunks(tailChunks(chunksAtStop, Math.floor(inputRate * 0.3))), inputRate),
-  } });
+  }, ...(speechTail && speechTail.length > 0 ? { speechSegments: { count: speechSegmentCount, tailClip: pcmToAudioClip(speechTail, inputRate) } } : {}) });
 }
 
 // Arrival time of the newest frame at or above the quiet level, or 0 when none is.
@@ -426,7 +435,9 @@ function handlePcmData(samples: Float32Array): void {
     return;
   }
 
-  sessionChunks.push(samples.slice());
+  const chunk = samples.slice();
+  sessionChunks.push(chunk);
+  feedSegmenter(activeSessionId, chunk, audioContext?.sampleRate ?? DEFAULT_INPUT_SAMPLE_RATE);
   let sumSquares = 0;
   for (const sample of samples) sumSquares += sample * sample;
   const chunkRms = samples.length > 0 ? Math.sqrt(sumSquares / samples.length) : 0;
@@ -447,6 +458,15 @@ async function handleCaptureEnded(): Promise<void> {
     // A newer session may have started during the shutdown. Leave it alone.
     if (activeSessionId === failedSessionId) await cleanupSession();
   }
+}
+
+// Sends a segment as soon as it closes. Main transcribes it in the background and keeps the whole clip as the fallback.
+function feedSegmenter(sessionId: string, chunk: Float32Array, inputRate: number): void {
+  if (!segmenter) return;
+  const segmentIndex = segmenter.segmentCount;
+  const segment = segmenter.push(chunk);
+  if (!segment) return;
+  void window.__VAANI_RECORDER__.submitSpeechSegment({ sessionId, segmentIndex, clip: pcmToAudioClip(segment, inputRate) }).catch(() => undefined);
 }
 
 function finalizeClip(chunks: Float32Array[], inputRate: number): AudioClip | null {
@@ -473,6 +493,7 @@ async function cleanupSession(): Promise<void> {
   activeSessionId = null;
   awaitingFirstFrame = false;
   sessionChunks = [];
+  segmenter = null;
   ringBuffer.clear();
   paused = false;
   sessionFrames = [];
@@ -534,6 +555,7 @@ function normalizeConfig(config: RecorderConfig | undefined): RecorderConfig {
   return {
     micDeviceId: config?.micDeviceId,
     preWarmMic: config?.preWarmMic ?? false,
+    transcribeWhileSpeaking: config?.transcribeWhileSpeaking ?? false,
     captureBackend: config?.captureBackend ?? "renderer",
     captureProcessing: config?.captureProcessing ?? "default",
   };

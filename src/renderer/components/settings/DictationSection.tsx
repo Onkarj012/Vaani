@@ -104,6 +104,17 @@ export default function DictationSection({
           />
         </Row>
         <Row
+          title="Transcribe while speaking"
+          description="Sends finished parts of long dictations while you talk, so the text comes back sooner."
+        >
+          <Toggle
+            checked={c.settings.transcribeWhileSpeaking}
+            onChange={(value) =>
+              void c.updateSettings({ transcribeWhileSpeaking: value })
+            }
+          />
+        </Row>
+        <Row
           title="Low latency mode"
           description="Keeps the microphone open between dictations. Uses more battery."
         >
