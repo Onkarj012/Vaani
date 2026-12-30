@@ -167,8 +167,8 @@ export class TranscriptionService {
   warmUp(): void {
     const settings = this.settingsProvider();
     if (settings.offlineMode === "always-offline") return;
-    if (settings.transcriptionProvider === "groq") warmGroqConnection();
-    if (settings.transcriptionProvider === "openrouter" || settings.formattingProvider === "openrouter") warmOpenRouterConnection();
+    if (settings.transcriptionProvider === "groq") void warmGroqConnection();
+    if (settings.transcriptionProvider === "openrouter" || settings.formattingProvider === "openrouter") void warmOpenRouterConnection();
   }
 
   async transcribe(clip: AudioClip, options?: TranscribeOptions): Promise<TranscriptionResult> {
