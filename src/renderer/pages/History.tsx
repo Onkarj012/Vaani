@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import {
   Bug,
@@ -134,9 +135,10 @@ export default function History() {
   const sectionTopRef = useRef(220);
   const viewportHeightRef = useRef(DEFAULT_HISTORY_VIEWPORT_HEIGHT);
   const pendingScrollIndexRef = useRef<number | null>(null);
+  const measuredRowHeightRef = useRef(false);
+  const extraOpenHeightRef = useRef(0);
 
   const [rowHeight, setRowHeight] = useState(DEFAULT_HISTORY_ROW_HEIGHT);
-  const [extraOpenHeight, setExtraOpenHeight] = useState(0);
 
   const entries = useMemo(() => sortEntriesDesc(historyEntries), [historyEntries]);
 
@@ -262,8 +264,6 @@ export default function History() {
   openIndexRef.current = openIndex;
   const rowHeightRef = useRef(rowHeight);
   rowHeightRef.current = rowHeight;
-  const extraOpenHeightRef = useRef(extraOpenHeight);
-  extraOpenHeightRef.current = extraOpenHeight;
 
   const measureSectionTop = useCallback(() => {
     const section = sectionRef.current;
@@ -281,7 +281,7 @@ export default function History() {
     }
   }, []);
 
-  const syncWindowFromScroll = useCallback((force: boolean) => {
+  const syncWindowFromScroll = useCallback((force: boolean, flush = false) => {
     const scroller = scrollerRef.current;
     const input = {
       itemCount: visibleCountRef.current,
@@ -297,7 +297,11 @@ export default function History() {
     const prev = windowRangeRef.current;
     if (next.start === prev.start && next.end === prev.end) return;
     windowRangeRef.current = next;
-    setWindowRange(next);
+    if (flush) {
+      flushSync(() => setWindowRange(next));
+    } else {
+      setWindowRange(next);
+    }
   }, []);
 
   // Wire scroll and viewport resize listeners on the scroll container.
@@ -307,15 +311,16 @@ export default function History() {
     scrollerRef.current = scroller;
     if (!scroller) return;
     measureSectionTop();
-    syncWindowFromScroll(true);
+    syncWindowFromScroll(false);
 
-    const onScroll = () => syncWindowFromScroll(false);
+    // Flush scroll updates synchronously so fast wheel/programmatic jumps paint zero blank frames.
+    const onScroll = () => syncWindowFromScroll(false, true);
     scroller.addEventListener("scroll", onScroll, { passive: true });
     let ro: ResizeObserver | undefined;
     if (typeof ResizeObserver !== "undefined") {
       ro = new ResizeObserver(() => {
         measureSectionTop();
-        syncWindowFromScroll(true);
+        syncWindowFromScroll(false);
       });
       ro.observe(scroller);
     }
@@ -341,37 +346,37 @@ export default function History() {
       syncWindowFromScroll(true);
       return;
     }
-    syncWindowFromScroll(true);
+    syncWindowFromScroll(false);
   }, [visibleEntries.length, measureSectionTop, syncWindowFromScroll]);
 
-  // Measure actual collapsed row height once from the first rendered collapsed row.
+  // Measure actual collapsed row height once when the first collapsed row mounts.
   useIsomorphicLayoutEffect(() => {
+    if (measuredRowHeightRef.current) return;
     const el = firstCollapsedRef.current;
     if (!el) return;
     const measured = Math.round(el.offsetHeight);
-    if (measured > 0 && measured !== rowHeightRef.current) {
-      rowHeightRef.current = measured;
-      setRowHeight(measured);
+    if (measured > 0) {
+      measuredRowHeightRef.current = true;
+      if (measured !== rowHeightRef.current) {
+        rowHeightRef.current = measured;
+        setRowHeight(measured);
+      }
     }
-  });
+  }, [visibleEntries.length > 0]);
 
-  // Track the expanded row's extra height so spacers stay exact if the user scrolls past it.
+  // Track the expanded row's extra height in a ref so spacers stay exact if the user scrolls past it.
   useIsomorphicLayoutEffect(() => {
     if (!openId) {
-      if (extraOpenHeightRef.current !== 0) {
-        extraOpenHeightRef.current = 0;
-        setExtraOpenHeight(0);
-      }
+      extraOpenHeightRef.current = 0;
       return;
     }
     const el = openArticleRef.current;
     if (!el) return;
     const update = () => {
-      const extra = Math.max(0, Math.round(el.offsetHeight - rowHeightRef.current));
-      if (extra !== extraOpenHeightRef.current) {
-        extraOpenHeightRef.current = extra;
-        setExtraOpenHeight(extra);
-      }
+      extraOpenHeightRef.current = Math.max(
+        0,
+        Math.round(el.offsetHeight - rowHeightRef.current),
+      );
     };
     update();
     if (typeof ResizeObserver === "undefined") return;
@@ -395,7 +400,7 @@ export default function History() {
     setOpenId(entry.id);
     setDraft(entry.cleanedText);
     setEditing(true);
-    setExtraOpenHeight(0);
+    extraOpenHeightRef.current = 0;
     pendingScrollIndexRef.current = targetIndex;
     const targetRange: HistoryWindowRange = {
       start: Math.max(0, targetIndex - HISTORY_WINDOW_OVERSCAN),
@@ -458,7 +463,7 @@ export default function History() {
     setOpenId(null);
     setEditing(false);
     setDraft("");
-    setExtraOpenHeight(0);
+    extraOpenHeightRef.current = 0;
   }, []);
 
   const handleToggleRow = useCallback((entry: DictationEntry) => {
@@ -466,13 +471,13 @@ export default function History() {
       if (current === entry.id) {
         setEditing(false);
         setDraft("");
-        setExtraOpenHeight(0);
+        extraOpenHeightRef.current = 0;
         return null;
       }
       setDraft(entry.cleanedText);
       setEditing(false);
       setDetailTab("proof");
-      setExtraOpenHeight(0);
+      extraOpenHeightRef.current = 0;
       return entry.id;
     });
   }, []);
@@ -521,18 +526,18 @@ export default function History() {
         viewportHeight: viewportHeightRef.current,
         rowHeight,
         openIndex,
-        extraOpenHeight,
+        extraOpenHeight: extraOpenHeightRef.current,
       });
     }
     return windowRange;
-  }, [visibleEntries.length, windowRange, rowHeight, openIndex, extraOpenHeight]);
+  }, [visibleEntries.length, windowRange, rowHeight, openIndex]);
 
   const geometry = computeSpacerGeometry(
     effectiveRange,
     visibleEntries.length,
     rowHeight,
     openIndex,
-    extraOpenHeight,
+    extraOpenHeightRef.current,
   );
   const renderedEntries = visibleEntries.slice(geometry.start, geometry.end);
   let assignedCollapsedMeasure = false;
