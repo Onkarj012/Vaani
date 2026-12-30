@@ -343,7 +343,7 @@ export function useSettingsPanelState(onClose: () => void) {
     updateStatus: ui.updateStatus,
     checkForUpdates: ui.checkForUpdates,
     restartAndInstall: ui.restartAndInstall,
-    dictionaryCount: ui.dictionaryItems.length,
+    dictionaryCount: (ui.settings.customCorrections ?? []).length,
     snippetCount: ui.snippets.length,
     mode,
     setMode,
