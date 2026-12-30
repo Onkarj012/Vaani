@@ -53,7 +53,8 @@ const settings: Settings = {
 function mockServices(transcript: string): () => number {
   let requests = 0;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit): Promise<Response> => {
-    if (init?.method === "HEAD") return new Response(null);
+    // Connection warm-ups are not part of the work being counted.
+    if (init?.method === "HEAD" || init?.method === "OPTIONS") return new Response(null);
     requests += 1;
     await new Promise((done) => setTimeout(done, SERVICE_DELAY_MS));
     if (url.endsWith("/audio/transcriptions")) {
