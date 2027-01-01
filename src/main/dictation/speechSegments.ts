@@ -29,7 +29,8 @@ interface PartRun {
 }
 
 function createRun(clip: AudioClip): PartRun {
-  return { clip, durationSeconds: clip.durationSeconds, startedAt: null, finishedAt: null, result: null, done: Promise.resolve(), replaced: new AbortController() };
+  // Counted from the samples, so a wrong duration cannot hide missing audio.
+  return { clip, durationSeconds: clipSeconds(clip), startedAt: null, finishedAt: null, result: null, done: Promise.resolve(), replaced: new AbortController() };
 }
 
 /**
@@ -83,23 +84,24 @@ export class SpeechSegmentQueue {
 
   /**
    * Waits for the segments and the last part, which starts now, within the wait budget.
-   * A quiet tail is the pause after the last cut. On its own it makes speech models invent words and can hide a soft one,
-   * so it is transcribed again together with the segment before it, cut from the whole recording.
+   * joinTail: the tail may hold little or no speech. On its own that makes speech models invent words and can hide a soft
+   * one, so it is transcribed again together with the segment before it, cut from the whole recording.
    */
-  async settle(expectedCount: number, whole: AudioClip, tailClip: AudioClip, tailQuiet: boolean): Promise<SpeechSegmentOutcome> {
+  async settle(expectedCount: number, whole: AudioClip, tailClip: AudioClip, joinTail: boolean): Promise<SpeechSegmentOutcome> {
     if (expectedCount !== this.runs.length) this.fail(`the recorder cut ${expectedCount} segments and ${this.runs.length} arrived`);
-    const covered = this.runs.reduce((sum, run) => sum + run.durationSeconds, tailClip.durationSeconds);
-    if (Math.abs(covered - whole.durationSeconds) > COVERAGE_TOLERANCE_SECONDS) this.fail(`the parts cover ${covered.toFixed(2)} s of a ${whole.durationSeconds.toFixed(2)} s recording`);
-    if (tailQuiet && this.runs.length === 1) this.fail("the only segment is followed by a quiet tail, so the last part would be the whole recording");
+    const covered = this.runs.reduce((sum, run) => sum + run.durationSeconds, clipSeconds(tailClip));
+    const wholeSeconds = clipSeconds(whole);
+    if (Math.abs(covered - wholeSeconds) > COVERAGE_TOLERANCE_SECONDS) this.fail(`the parts cover ${covered.toFixed(2)} s of a ${wholeSeconds.toFixed(2)} s recording`);
+    if (joinTail && this.runs.length === 1) this.fail("the tail must be joined to the only segment, so the last part would be the whole recording");
     if (this.failure) {
       this.cancel(this.failure);
       return { fallback: this.failure };
     }
-    const replaced = tailQuiet ? this.runs.at(-1) : undefined;
+    const replaced = joinTail ? this.runs.at(-1) : undefined;
     replaced?.replaced.abort("replaced");
-    const last = createRun(replaced ? endOfClip(whole, replaced.durationSeconds + tailClip.durationSeconds) : tailClip);
+    const last = createRun(replaced ? endOfClip(whole, replaced.durationSeconds + clipSeconds(tailClip)) : tailClip);
     const unfinished = this.runs.filter((run) => run !== replaced && run.finishedAt === null);
-    const budgetMs = this.waitBudgetMs(unfinished.reduce((sum, run) => sum + run.durationSeconds, last.durationSeconds), whole.durationSeconds);
+    const budgetMs = this.waitBudgetMs(unfinished.reduce((sum, run) => sum + run.durationSeconds, last.durationSeconds), wholeSeconds);
     last.done = this.runPart(last);
     const parts = [...this.runs.filter((run) => run !== replaced), last];
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -147,6 +149,10 @@ export class SpeechSegmentQueue {
     const rate = rates.length === 0 ? WAIT_MAX_MS_PER_AUDIO_SECOND : Math.min(WAIT_MAX_MS_PER_AUDIO_SECOND, Math.max(WAIT_MIN_MS_PER_AUDIO_SECOND, ...rates));
     return WAIT_BASE_MS + rate * Math.min(2 * missingSeconds, recordingSeconds);
   }
+}
+
+function clipSeconds(clip: AudioClip): number {
+  return clip.pcmData.length / clip.sampleRate;
 }
 
 function endOfClip(clip: AudioClip, seconds: number): AudioClip {

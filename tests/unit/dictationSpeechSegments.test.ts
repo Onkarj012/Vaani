@@ -88,7 +88,7 @@ const flush = () => new Promise((done) => setTimeout(done, 0));
 describe("transcribe while speaking", () => {
   it("joins segment and tail text in recording order when replies arrive out of order", async () => {
     const { service, transcribe, replies, start } = createService();
-    const [first, second, tail] = [speech(22), speech(21), speech(3)];
+    const [first, second, tail] = [speech(22), speech(21), speech(6)];
     const firstReply = deferred<Reply>();
     replies.set(first, firstReply.promise);
     replies.set(second, { text: "second part." });
@@ -112,7 +112,7 @@ describe("transcribe while speaking", () => {
     ["looks unreliable", { text: "Thanks for watching.", quality: { provider: "groq", attemptCount: 1, supportsConfidence: true, transcriptLength: 20, noSpeechProbability: 0.9 } }],
   ] as const)("sends the whole recording as today when a segment %s", async (_label, badReply) => {
     const { service, transcribe, replies, start } = createService();
-    const [first, second, tail] = [speech(22), speech(21), speech(3)];
+    const [first, second, tail] = [speech(22), speech(21), speech(6)];
     const whole = joinedClip(first, second, tail);
     replies.set(first, badReply);
     replies.set(second, { text: "second part." });
@@ -131,7 +131,7 @@ describe("transcribe while speaking", () => {
 
   it("sends the whole recording when the tail has speech the provider could not read", async () => {
     const { service, transcribe, replies, start } = createService();
-    const [first, tail] = [speech(22), speech(3)];
+    const [first, tail] = [speech(22), speech(6)];
     const whole = joinedClip(first, tail);
     replies.set(first, { text: "First part." });
     replies.set(tail, { text: "" });
@@ -183,7 +183,7 @@ describe("transcribe while speaking", () => {
 
   it("sends the whole recording when the parts do not cover it", async () => {
     const { service, transcribe, replies, start } = createService();
-    const [first, tail] = [speech(22), speech(3)];
+    const [first, tail] = [speech(22), speech(6)];
     const whole = speech(45);
     replies.set(first, { text: "First part." });
     replies.set(tail, { text: "the end." });
@@ -198,7 +198,7 @@ describe("transcribe while speaking", () => {
 
   it("does not wait for the tail when finished parts already disagree on the language", async () => {
     const { service, transcribe, replies, start } = createService();
-    const [first, second, tail] = [speech(22), speech(21), speech(3)];
+    const [first, second, tail] = [speech(22), speech(21), speech(6)];
     const whole = joinedClip(first, second, tail);
     replies.set(whole, { text: "The whole recording." });
     const inLanguage = (text: string, detectedLanguage: string) => async () => ({ rawText: text, formattedText: text, language: "en", detectedLanguage });
@@ -215,7 +215,7 @@ describe("transcribe while speaking", () => {
 
   it("sends the whole recording as soon as a part fails, without waiting for the others", async () => {
     const { service, transcribe, replies, start } = createService();
-    const [first, tail] = [speech(22), speech(3)];
+    const [first, tail] = [speech(22), speech(6)];
     const whole = joinedClip(first, tail);
     const firstReply = deferred<Reply>();
     replies.set(first, firstReply.promise);
@@ -237,7 +237,7 @@ describe("transcribe while speaking", () => {
 
   it("sends the whole recording when the recorder's segment count does not match what arrived", async () => {
     const { service, transcribe, replies, start } = createService();
-    const [first, tail] = [speech(22), speech(3)];
+    const [first, tail] = [speech(22), speech(6)];
     const whole = joinedClip(first, speech(20), tail);
     replies.set(first, { text: "First part." });
     replies.set(whole, { text: "The whole recording." });
@@ -303,7 +303,7 @@ describe("transcribe while speaking", () => {
     ["local Whisper transcribes", { ...ON, transcriptionProvider: "local-whisper" }],
   ])("sends no segment when %s", async (_label, settings) => {
     const { service, transcribe, replies, start } = createService(settings);
-    const [first, tail] = [speech(22), speech(3)];
+    const [first, tail] = [speech(22), speech(6)];
     const whole = joinedClip(first, tail);
     replies.set(whole, { text: "The whole recording." });
     const sessionId = start();
@@ -320,7 +320,7 @@ describe("transcribe while speaking", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
       const { service, transcribe, replies, start } = createService();
-      const [first, tail] = [speech(22), speech(3)];
+      const [first, tail] = [speech(22), speech(6)];
       const whole = joinedClip(first, tail);
       replies.set(first, new Promise<Reply>(() => undefined));
       replies.set(tail, { text: "the end." });
@@ -340,6 +340,61 @@ describe("transcribe while speaking", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    ["short", () => speech(2)],
+    ["long but mostly silent, with one noise burst", () => pcmToAudioClip(new Float32Array(8 * 16_000).map((_, index) => (index > 16_000 && index < 16_320 ? 0.1 : 0.0005) * (index % 2 === 0 ? 1 : -1)), 16_000)],
+  ])("does not send a last part on its own when it is %s", async (_label, makeTail) => {
+    const { service, transcribe, replies, start } = createService();
+    const [first, second, tail] = [speech(22), speech(21), makeTail()];
+    replies.set(first, { text: "First part." });
+    replies.set(second, { text: "second part." });
+    replies.set(tail, { text: "you" });
+    const sessionId = start();
+    service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
+    service.submitSpeechSegment({ sessionId, segmentIndex: 1, clip: second });
+    await flush();
+    service.endHotkeySession();
+    transcribe.mockImplementationOnce(async () => ({ rawText: "second part, done.", formattedText: "", language: "en" }));
+    // The recorder heard something above its pause level, so it does not call the tail quiet.
+    await service.submitAudioClip({ sessionId, clip: joinedClip(first, second, tail), speechSegments: { count: 2, tailClip: tail, tailQuiet: false } });
+    expect(transcribe.mock.calls.map(([clip]) => clip)).not.toContain(tail);
+    expect(finalText(service)).toBe("First part. second part, done.");
+  });
+
+  it("stops part requests and inserts nothing when the dictation fails after release", async () => {
+    const { service, transcribe, replies, start } = createService();
+    const [first, tail] = [speech(22), speech(6)];
+    const tailReply = deferred<Reply>();
+    replies.set(first, { text: "First part." });
+    replies.set(tail, tailReply.promise);
+    const sessionId = start();
+    service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
+    await flush();
+    service.endHotkeySession();
+    const done = service.submitAudioClip({ sessionId, clip: joinedClip(first, tail), speechSegments: { count: 1, tailClip: tail, tailQuiet: false } });
+    await flush();
+    service.handleRecorderFailure({ sessionId, message: "The microphone was unplugged." });
+    expect(transcribe.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+    tailReply.resolve({ text: "the end." });
+    await done;
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(service.getState().status).toBe("error");
+  });
+
+  it("checks coverage by samples, not by the duration a part reports", async () => {
+    const { service, transcribe, replies, start } = createService();
+    const [first, tail] = [speech(21.25), speech(6)];
+    const whole = speech(28);
+    replies.set(whole, { text: "The whole recording." });
+    const reported = { ...first, durationSeconds: 22 };
+    replies.set(reported, { text: "First part." });
+    const sessionId = start();
+    service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: reported });
+    service.endHotkeySession();
+    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail, tailQuiet: false } });
+    expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([reported, whole]);
   });
 
   it("stops segment requests as soon as the recording fails", async () => {

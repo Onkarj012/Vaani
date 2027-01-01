@@ -68,6 +68,8 @@ import { createDictationBugReport } from "./dictationBugReport";
 const FINALIZATION_TIMEOUT_MS = 4_000;
 const REFORMAT_TIMEOUT_MS = 20_000;
 const AUDIO_FRAME_TIMEOUT_MS = 1_600;
+// A shorter last part is transcribed together with the one before it. Speech models invent words on short, mostly silent clips.
+const MIN_LONE_TAIL_SECONDS = 5;
 const RECORDER_START_TIMEOUT_MS = 5_000;
 const STALE_SESSION_TIMEOUT_MS = 60_000;
 // Room under the IPC clip limit for the pre-roll added before the timer starts and the tail captured after the stop,
@@ -510,12 +512,15 @@ export class DictationService {
           signal: operationSignal,
         rejectResult: (result: TranscriptionResult) => decideTranscriptInsertion(result.rawText, qualityClip, result.quality, hintTerms).action === "retry",
       };
+      // Kept on the service until it settles, so a failure or reset after release still stops its requests.
       const segments = this.speechSegments;
-      this.speechSegments = null;
       let transcription = segments && payload.speechSegments
         ? await this.transcribeFromSegments(segments, payload.clip, payload.speechSegments)
         : null;
       if (!payload.speechSegments) segments?.cancel("no segments were cut");
+      if (this.speechSegments === segments) this.speechSegments = null;
+      // A failure while the parts settled already ended this dictation.
+      if (segments && this.getState().status !== "transcribing") return;
       if (!this.isCurrentSession(payload.sessionId) || operationSignal?.aborted) return;
       if (!transcription) {
         if (segments && payload.speechSegments) {
@@ -1358,7 +1363,10 @@ export class DictationService {
 
   // Joined text of the segments and the tail, or null when the whole recording must be sent instead.
   private async transcribeFromSegments(segments: SpeechSegmentQueue, clip: AudioClip, summary: NonNullable<RecorderSubmission["speechSegments"]>): Promise<TranscriptionResult | null> {
-    const outcome = await segments.settle(summary.count, clip, summary.tailClip, summary.tailQuiet);
+    const { tailClip } = summary;
+    const joinTail = summary.tailQuiet || tailClip.durationSeconds < MIN_LONE_TAIL_SECONDS
+      || evaluateSpeechGate(tailClip.rmsFrames, tailClip.pcmData).decision !== "speech";
+    const outcome = await segments.settle(summary.count, clip, tailClip, joinTail);
     if ("fallback" in outcome) {
       debug("dictation", `speech segments not used, sending the whole recording: ${outcome.fallback}`);
       return null;
