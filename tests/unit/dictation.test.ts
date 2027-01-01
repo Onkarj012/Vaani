@@ -242,7 +242,7 @@ async function submitHelloWorld(service: ReturnType<typeof createDictationServic
   service.endHotkeySession();
   await service.submitAudioClip({
     sessionId,
-    clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+    clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
   });
 }
 
@@ -378,7 +378,7 @@ describe("DictationService", () => {
       service.reportRecorderStarted(sessionId);
       settings.update({ saveRecordings: finish, recordingsPath: join(directory, "changed") });
       service.endHotkeySession();
-      await service.submitAudioClip({ sessionId, clip: { pcmData: new Array(16000).fill(0.1), sampleRate: 16000, durationSeconds: 1, rmsFrames: [0.1] } });
+      await service.submitAudioClip({ sessionId, clip: { pcmData: new Float32Array(16000).fill(0.1), sampleRate: 16000, durationSeconds: 1, rmsFrames: [0.1] } });
       const files = await readdir(directory);
       expect(files).toHaveLength(count);
       expect(files.every((name) => name.endsWith(".wav"))).toBe(true);
@@ -397,7 +397,7 @@ describe("DictationService", () => {
     service.reportRecorderStarted(sessionId);
     settings.update({ language: "en", transcriptionProvider: "openai", customPrompt: "new prompt" });
     service.endHotkeySession();
-    await service.submitAudioClip({ sessionId, clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] } });
+    await service.submitAudioClip({ sessionId, clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] } });
     const snapshot = fixture.getEntry().settingsSnapshot;
     expect(snapshot).toMatchObject({ language: "hi", transcriptionProvider: "groq", customPrompt: "" });
     expect(JSON.stringify(snapshot)).not.toContain("secret-canary");
@@ -428,7 +428,7 @@ describe("DictationService", () => {
     service.beginHotkeySession();
     const sessionId = (service.getState() as { sessionId: string }).sessionId;
     settings.update({ retainFailedAudio: true });
-    service.handleRecorderFailure({ sessionId, message: "failed" }, { pcmData: [0.1], sampleRate: 16000, durationSeconds: 1, rmsFrames: [0.1] });
+    service.handleRecorderFailure({ sessionId, message: "failed" }, { pcmData: Float32Array.of(0.1), sampleRate: 16000, durationSeconds: 1, rmsFrames: [0.1] });
     await service.flushRecovery();
     expect(recoveryAudio.spool).not.toHaveBeenCalled();
   });
@@ -447,7 +447,7 @@ describe("DictationService", () => {
     makeSettingsMutable(settings, { ...DEFAULT_SETTINGS, retainFailedAudio: true });
     service.beginHotkeySession();
     const sessionId = (service.getState() as { sessionId: string }).sessionId;
-    service.handleRecorderFailure({ sessionId, message: "failed" }, { pcmData: [0.1], sampleRate: 16000, durationSeconds: 1, rmsFrames: [0.1] });
+    service.handleRecorderFailure({ sessionId, message: "failed" }, { pcmData: Float32Array.of(0.1), sampleRate: 16000, durationSeconds: 1, rmsFrames: [0.1] });
     await vi.waitFor(() => expect(recoveryAudio.spool).toHaveBeenCalledOnce());
     settings.update({ retainFailedAudio: false });
     finish();
@@ -686,7 +686,7 @@ describe("DictationService", () => {
     }));
 
     const result = service.demoTranscribe({
-      pcmData: new Array(181).fill(0.1),
+      pcmData: new Float32Array(181).fill(0.1),
       sampleRate: 1,
       durationSeconds: 181,
       rmsFrames: [0.1],
@@ -704,7 +704,7 @@ describe("DictationService", () => {
     }));
 
     const result = service.demoTranscribe({
-      pcmData: [0.1],
+      pcmData: Float32Array.of(0.1),
       sampleRate: 16_000,
       durationSeconds: 1,
       rmsFrames: [0.1],
@@ -809,7 +809,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0] }
+      clip: { pcmData: new Float32Array(16_000).fill(0), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0] }
     });
 
     expect(service.getState()).toMatchObject({ status: "error", message: permissionMessage });
@@ -830,7 +830,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0] }
+      clip: { pcmData: new Float32Array(16_000).fill(0), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0] }
     });
 
     expect(service.getState()).toMatchObject({ status: "error", message: noSpeechMessage });
@@ -872,7 +872,7 @@ describe("DictationService", () => {
     const traceDeps = createTraceDeps();
     const { service, transcription } = createDictationService({ traces: traceDeps.traces });
 
-    await submitClip(service, { pcmData: [], sampleRate: 16_000, durationSeconds: 0, rmsFrames: [] });
+    await submitClip(service, { pcmData: new Float32Array(), sampleRate: 16_000, durationSeconds: 0, rmsFrames: [] });
 
     expect(transcription.transcribe).not.toHaveBeenCalled();
     expect(service.getState()).toMatchObject({ status: "error", message: "No speech detected. Try speaking louder or closer to the microphone." });
@@ -893,7 +893,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.000001), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.000001] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.000001), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.000001] }
     });
 
     expect(service.getState()).toMatchObject({ status: "error", message: permissionMessage });
@@ -911,7 +911,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
     await Promise.resolve();
 
@@ -1055,7 +1055,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     void service.submitAudioClip({
       sessionId: sessionA,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] },
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] },
     });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fixture.recovery.recordInsertionOutcome).toHaveBeenCalledOnce();
@@ -1084,7 +1084,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     const submission = service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] },
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] },
     });
     await vi.advanceTimersByTimeAsync(0);
     expect(service.getState().status).toBe("transcribing");
@@ -1109,7 +1109,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     const submission = service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] },
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] },
     });
     await vi.advanceTimersByTimeAsync(0);
     expect(service.getState().status).toBe("transcribing");
@@ -1134,7 +1134,7 @@ describe("DictationService", () => {
     const provider = settings.get().formattingProvider;
     let resolveTranscription: ((result: TranscriptionResult) => void) | undefined;
     transcription.transcribe.mockImplementation(() => new Promise((resolve) => { resolveTranscription = resolve; }));
-    const clip = { pcmData: new Array(16_000 * 120).fill(0.1), sampleRate: 16_000, durationSeconds: 120, rmsFrames: [0.1] };
+    const clip = { pcmData: new Float32Array(16_000 * 120).fill(0.1), sampleRate: 16_000, durationSeconds: 120, rmsFrames: [0.1] };
     const deadline = getTranscriptionTimeoutMs(clip) + liveFormattingTimeoutMs(provider) + 15_000;
     expect(deadline).toBeGreaterThan(60_000);
 
@@ -1189,7 +1189,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
     await Promise.resolve();
 
@@ -1212,7 +1212,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
     await Promise.resolve();
 
@@ -1232,7 +1232,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     expect(injector.inject).not.toHaveBeenCalled();
@@ -1253,7 +1253,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     expect(injector.inject).toHaveBeenCalledWith(cleanedText, expect.anything(), expect.objectContaining({ isTargetValid: expect.any(Function) }));
@@ -1328,7 +1328,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] },
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] },
       tailMetrics: { lastFrameAfterStopMs: 320, trailingRms: 0.02 },
     });
     await vi.waitFor(() => expect(traceDeps.getTrace()?.completedAt).toBeDefined());
@@ -1356,7 +1356,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.025], gain: 4 },
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.025], gain: 4 },
       captureSettings: { echoCancellation: true, autoGainControl: true, noiseSuppression: false },
     });
     await vi.waitFor(() => expect(traceDeps.getTrace()?.completedAt).toBeDefined());
@@ -1393,7 +1393,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] },
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] },
     });
     await vi.waitFor(() => expect(traceDeps.getTrace()?.completedAt).toBeDefined());
     expect(traceDeps.getTrace()?.quality?.segmentNoSpeechProbabilities).toEqual([0.1, 0.2]);
@@ -1463,7 +1463,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
     await Promise.resolve();
 
@@ -1500,7 +1500,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
     await Promise.resolve();
 
@@ -1587,7 +1587,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     expect(injector.inject).not.toHaveBeenCalled();
@@ -1757,7 +1757,7 @@ describe("DictationService", () => {
     makeSettingsMutable(settings, { ...DEFAULT_SETTINGS, retainFailedAudio: true });
     service.beginHotkeySession();
     const sessionId = (service.getState() as { sessionId: string }).sessionId;
-    const clip: AudioClip = { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
+    const clip: AudioClip = { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
 
     const interruption = service.handleLifecycleInterruption(sessionId, 1, "sleep", "interrupted", clip);
     await vi.waitFor(() => expect(recoveryAudio.spool).toHaveBeenCalledTimes(1));
@@ -1786,7 +1786,7 @@ describe("DictationService", () => {
     service.beginHotkeySession();
     const sessionId = (service.getState() as { sessionId: string }).sessionId;
     service.handleRecorderFailure({ sessionId, message: "recorder failed" }, {
-      pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1],
+      pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1],
     });
     await vi.waitFor(() => expect(recoveryAudio.spool).toHaveBeenCalledTimes(1));
 
@@ -1939,11 +1939,11 @@ describe("DictationService", () => {
   it("sends short non-silent clips to transcription untrimmed", async () => {
     const { service, transcription } = createDictationService();
     const clip = {
-      pcmData: [
+      pcmData: Float32Array.from([
         ...new Array(320).fill(0),
         ...new Array(16_000).fill(0.1),
         ...new Array(320).fill(0),
-      ],
+      ]),
       sampleRate: 16_000,
       durationSeconds: 1.04,
       rmsFrames: [0, ...new Array(50).fill(0.1), 0],
@@ -1975,10 +1975,10 @@ describe("DictationService", () => {
     };
     const { service, transcription } = createDictationService({ traces });
     const clip = {
-      pcmData: [
+      pcmData: Float32Array.from([
         ...new Array(16_000).fill(0),
         ...new Array(480_000).fill(0.1),
-      ],
+      ]),
       sampleRate: 16_000,
       durationSeconds: 31,
       rmsFrames: [0, ...new Array(1_500).fill(0.1)],
@@ -2318,7 +2318,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     expect(injector.inject).toHaveBeenNthCalledWith(1, "Hello world.", expect.anything(), expect.objectContaining({ isTargetValid: expect.any(Function) }));
@@ -2346,7 +2346,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     expect(injector.inject).toHaveBeenCalledTimes(1);
@@ -2383,7 +2383,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
     await Promise.resolve();
 
@@ -2603,7 +2603,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     vi.advanceTimersByTime(500);
@@ -2650,7 +2650,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     vi.advanceTimersByTime(2_000);
@@ -2684,7 +2684,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     vi.advanceTimersByTime(20_000);
@@ -2726,7 +2726,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     vi.advanceTimersByTime(5_000);
@@ -2768,7 +2768,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     vi.advanceTimersByTime(500);
@@ -2806,7 +2806,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     vi.advanceTimersByTime(1_500);
@@ -2898,7 +2898,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     vi.advanceTimersByTime(500);
@@ -2954,7 +2954,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     vi.advanceTimersByTime(3_000);
@@ -2988,7 +2988,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     vi.advanceTimersByTime(500);
@@ -3026,7 +3026,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     vi.advanceTimersByTime(3_000);
@@ -3051,7 +3051,7 @@ describe("DictationService", () => {
     service.endHotkeySession();
     await service.submitAudioClip({
       sessionId,
-      clip: { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
+      clip: { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] }
     });
 
     vi.advanceTimersByTime(3_000);
@@ -3064,7 +3064,7 @@ describe("DictationService", () => {
 describe("recording length cap", () => {
   // 600 s IPC limit minus room for 2 s of pre-roll and the stop tail.
   const CAP_MS = 590_000;
-  const SPEECH_CLIP: AudioClip = { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
+  const SPEECH_CLIP: AudioClip = { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
 
   beforeEach(() => {
     vi.useFakeTimers();

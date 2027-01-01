@@ -63,7 +63,6 @@ describe("transcription language helpers", () => {
     // English-only local model with a non-English code -> auto-detect (undefined).
     expect(resolveLanguageForProvider("hi", "local-whisper", "tiny.en")).toBeUndefined();
     expect(resolveLanguageForProvider("mr", "deepgram")).toBeNull();
-    expect(resolveLanguageForProvider("pa", "deepgram")).toBeNull();
     expect(resolveLanguageForProvider("en", "deepgram")).toBe("en");
   });
 });

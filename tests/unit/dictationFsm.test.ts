@@ -4,7 +4,7 @@ import type { AudioClip, DictationEntry, TranscriptionResult } from "@shared/typ
 import { DictationService } from "./dictation.fixture";
 
 function clip(): AudioClip {
-  return { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
+  return { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
 }
 
 function deferred<T>() {

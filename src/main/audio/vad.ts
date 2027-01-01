@@ -35,7 +35,7 @@ export function trimSilence(clip: AudioClip, threshold: number): AudioClip {
       return clip;
     }
     debug("vad", "Clip is digitally silent; trimmed to empty.");
-    return { ...clip, pcmData: [], durationSeconds: 0, rmsFrames: [] };
+    return { ...clip, pcmData: new Float32Array(), durationSeconds: 0, rmsFrames: [] };
   }
 
   const paddedStart = Math.max(0, startIndex - LEADING_PAD_FRAMES);

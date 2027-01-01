@@ -6,7 +6,7 @@ const SAMPLE_RATE = 16_000;
 const SAMPLES_PER_FRAME = 320;
 
 function clipFromRmsFrames(rmsFrames: number[]): AudioClip {
-  const pcmData = rmsFrames.flatMap((_rms, frameIndex) => Array(SAMPLES_PER_FRAME).fill(frameIndex));
+  const pcmData = Float32Array.from(rmsFrames.flatMap((_rms, frameIndex) => Array(SAMPLES_PER_FRAME).fill(frameIndex)));
   return {
     pcmData,
     sampleRate: SAMPLE_RATE,
@@ -17,7 +17,7 @@ function clipFromRmsFrames(rmsFrames: number[]): AudioClip {
 
 // Every sample and every frame at one amplitude, so the clip's peak and RMS both equal it.
 function constantClip(amplitude: number, frameCount: number): AudioClip {
-  const pcmData = new Array(frameCount * SAMPLES_PER_FRAME).fill(amplitude);
+  const pcmData = new Float32Array(frameCount * SAMPLES_PER_FRAME).fill(amplitude);
   return {
     pcmData,
     sampleRate: SAMPLE_RATE,

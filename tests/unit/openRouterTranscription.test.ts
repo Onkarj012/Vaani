@@ -27,7 +27,7 @@ interface SentBody {
   provider?: { options: Record<string, Record<string, string | string[]>> };
 }
 
-const clip: AudioClip = { pcmData: new Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: new Array(50).fill(0.1) };
+const clip: AudioClip = { pcmData: new Float32Array(16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 1, rmsFrames: new Array(50).fill(0.1) };
 
 function jsonReply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -191,7 +191,7 @@ describe("OpenRouter transcription through the service", () => {
     const result = await OpenRouterSttProvider.validateApiKey?.("or-key");
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/v1/key");
-    expect(result).toEqual({ valid: false, message: "OpenRouter rejected the API key." });
+    expect(result).toEqual({ valid: false, message: "OpenRouter rejected the API key. Check that you pasted the whole key." });
   });
 
   it("rejects a provisioning key, which the API accepts for reads but not for calls", async () => {

@@ -28,6 +28,9 @@ const SOUND_TAG_ALTERNATION = SOUND_TAG_WORDS.join("|");
 // A whole tag only, case-insensitive. "[draft]" and "items[0]" are not tags.
 const SOUND_TAG_RE = new RegExp(String.raw`\[\s*(?:${SOUND_TAG_ALTERNATION})\s*\]|\(\s*(?:${SOUND_TAG_ALTERNATION})\s*\)`, "gi");
 
+// Spaces before a mark that belongs to the word on its left. The dot of ".env" or ".5" starts the next word, so it keeps its space.
+const SPACE_BEFORE_MARK_RE = /[ \t]+(?=[,!?;:]|\.(?![\p{L}\p{N}]))/gu;
+
 // Removes sound tags such as "[coughs]" or "[background noise]" that some transcription models add.
 // They run before cleanup, so the formatter and the word guard only see spoken words.
 export function stripSoundTags(text: string): string {
@@ -35,12 +38,12 @@ export function stripSoundTags(text: string): string {
     .replace(SOUND_TAG_RE, " ")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/[ \t]*\n[ \t]*/g, "\n")
-    .replace(/[ \t]+([,.!?;:])/g, "$1")
+    .replace(SPACE_BEFORE_MARK_RE, "")
     .trim();
 }
 
-// A hesitation sound as its own word.
-const HESITATION_RE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${HESITATION_WORDS.join("|")})(?![\p{L}\p{N}])[,.]?`, "giu");
+// A hesitation sound as its own word. "Uh-huh", "mm-hmm" and "uh-oh" are answers, so both halves stay.
+const HESITATION_RE = new RegExp(String.raw`(?<![\p{L}\p{N}]|\b(?:uh|um|mm)-)(?:${HESITATION_WORDS.join("|")})(?![\p{L}\p{N}]|-(?:huh|uh|oh|hm+|mm+)\b)[,.]?`, "giu");
 // A number right before a position, so "10 mm" and "ten mm" keep their unit. Only "mm" is a unit.
 const NUMBER_BEFORE_RE = new RegExp(String.raw`(?:\p{N}|(?<![\p{L}])(?:${NUMBER_WORDS.join("|")}))\s*$`, "iu");
 // A Latin word followed by one or two hyphens and a space: "po- bad", "trans-- uh". "re-release" has no space.
@@ -92,7 +95,7 @@ export function removeSpeechNoise(text: string): string {
       .replace(REPEATED_PHRASE_RE, collapsePhraseRepeat)
       .replace(REPEATED_WORD_RE, collapseRepeat)
       .replace(/[ \t]{2,}/g, " ")
-      .replace(/[ \t]+([,.!?;:])/g, "$1")
+      .replace(SPACE_BEFORE_MARK_RE, "")
       .replace(/([,;:])(?:\s*[,;:])+/g, "$1")
       .replace(/(^|[.!?]\s+),\s*/g, "$1")
       .trim())
@@ -126,8 +129,20 @@ function capitalizeSaint(text: string): string {
   return text.replace(/(?<=(?:^|\s)[(\["'“‘]?)(?<!(?:\p{N}|\b(?:[Oo]ne|[Tt]wo|[Tt]hree|[Ff]our|[Ff]ive|[Ss]ix|[Ss]even|[Ee]ight|[Nn]ine|[Tt]en|[Ee]leven|[Tt]welve))\s+)st\.(\s+)(\p{L})/gu, (_match, space: string, letter: string) => `St.${space}${letter.toUpperCase()}`);
 }
 
+// Text before a dot that may not end a sentence: "p.m", "U.S", "e.g", "etc", "vs".
+const ABBREVIATION_END_RE = /(?<![\p{L}\p{N}])(?:(?:\p{L}\.)+\p{L}|etc|vs)$/iu;
+const TITLE_END_RE = /(?<![\p{L}\p{N}])(?:Mr|Mrs|Ms|Dr|Prof)$/iu;
+
+// A lowercase word after an abbreviation stays as written, because the dot alone does not show that a sentence ended.
+// After a title the next word is a name and gets its capital, except in "Mr. and Mrs.".
 function capitalizeSentences(text: string): string {
-  return capitalizeSaint(text).replace(/(^\s*[a-z])|([.!?]\s+[a-z])/g, m => m.toUpperCase());
+  return capitalizeSaint(text)
+    .replace(/^\s*[a-z]/, first => first.toUpperCase())
+    .replace(/([.!?]\s+)([a-z]+)/g, (match: string, gap: string, word: string, offset: number, whole: string) => {
+      const before = whole.slice(0, offset);
+      if (gap.startsWith(".") && (ABBREVIATION_END_RE.test(before) || (TITLE_END_RE.test(before) && /^(?:and|or)$/.test(word)))) return match;
+      return `${gap}${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+    });
 }
 
 function applySmartPunctuation(text: string): string {
@@ -142,7 +157,7 @@ function applySmartPunctuation(text: string): string {
 function normalizeWhitespace(text: string): string {
   return text
     .replace(/\s+/g, " ")
-    .replace(/\s+([,.!?;:])/g, "$1")
+    .replace(SPACE_BEFORE_MARK_RE, "")
     // Drop a dangling comma/semicolon sitting directly before terminal punctuation
     // (e.g. "press,." -> "press.") — common when an LLM lists items with trailing commas.
     .replace(/[,;]+(?=[.!?])/g, "")
@@ -375,7 +390,8 @@ function isQuestionSentence(sentence: string): boolean {
 function addFinalPunctuation(text: string): string {
   // Strip a dangling list comma/semicolon so it becomes a period, not "press,.".
   const trimmed = text.trimEnd().replace(/[,;]+$/, "");
-  if (!trimmed || /[.?!:…]$/.test(trimmed)) return trimmed;
+  // Hindi, Urdu, Chinese and Japanese end sentences with their own marks.
+  if (!trimmed || /[.?!:…।॥۔؟。？！]$/.test(trimmed)) return trimmed;
   // Titles, "St." (Saint) and "vs." sit mid-sentence; suffixes like "Jr." can end one.
   const sentence = trimmed
     .replace(/\b(Mr|Mrs|Ms|Dr|Prof|St|vs)\.(?=\s)/gi, "$1")

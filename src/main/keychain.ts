@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomBytes } from "node:crypto";
+import { isTestBuild } from "@main/dataPaths";
 
 export const RECOVERY_KEY_VERSION = 1;
 export const RECOVERY_KEYCHAIN_SERVICE = `app.vaani.recovery.audio.v${RECOVERY_KEY_VERSION}`;
@@ -71,7 +72,7 @@ export class MemoryRecoveryKeychainBackend implements RecoveryKeychainBackend {
 }
 
 export class RecoveryKeyStore {
-  constructor(private readonly backend: RecoveryKeychainBackend = new MacOSRecoveryKeychainBackend()) {}
+  constructor(private readonly backend: RecoveryKeychainBackend = isTestBuild() ? new MemoryRecoveryKeychainBackend() : new MacOSRecoveryKeychainBackend()) {}
 
   async getOrCreate(ciphertextExists: boolean): Promise<Buffer> {
     const stored = await this.readStored();

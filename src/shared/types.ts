@@ -71,7 +71,7 @@ export type DictationState =
 // ─── Audio ───────────────────────────────────────────────────────────────────
 
 export interface AudioClip {
-  pcmData: number[];
+  pcmData: Float32Array;
   sampleRate: number;
   durationSeconds: number;
   rmsFrames: number[];

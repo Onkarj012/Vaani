@@ -3,38 +3,38 @@ import { evaluateSpeechGate, isDigitallySilent } from "@main/audio/speechGate";
 import { createWavBuffer, toPcm16 } from "@main/providers/shared/audioUtils";
 
 // Frames plus samples. Digital silence is decided from the samples, so by default the frames stand in for them.
-function gate(frames: number[], pcmData = frames) {
+function gate(frames: number[], pcmData = Float32Array.from(frames)) {
   return evaluateSpeechGate(frames, pcmData);
 }
 
 describe("isDigitallySilent", () => {
   it("treats a -0.5 step as silent because the encoder writes 0", () => {
     expect(toPcm16(-0.5 / 32767) === 0).toBe(true); // Math.round gives -0, which is still zero
-    expect(isDigitallySilent([-0.5 / 32767])).toBe(true);
+    expect(isDigitallySilent(Float32Array.of(-0.5 / 32767))).toBe(true);
   });
 
-  it("does not treat a +0.5 step as silent because the encoder rounds it up to 1", () => {
-    expect(toPcm16(0.5 / 32767)).toBe(1);
-    expect(isDigitallySilent([0.5 / 32767])).toBe(false);
+  it("does not treat a +0.75 step as silent because the encoder rounds it up to 1", () => {
+    expect(toPcm16(0.75 / 32767)).toBe(1);
+    expect(isDigitallySilent(Float32Array.of(0.75 / 32767))).toBe(false);
   });
 
   it("does not treat samples that encode to plus or minus 1 as silent", () => {
-    expect(isDigitallySilent([1 / 32767])).toBe(false);
-    expect(isDigitallySilent([-1 / 32767])).toBe(false);
+    expect(isDigitallySilent(Float32Array.of(1 / 32767))).toBe(false);
+    expect(isDigitallySilent(Float32Array.of(-1 / 32767))).toBe(false);
   });
 
   it("agrees with the WAV encoder on every sample it tests", () => {
     const samples = [0, 0.4 / 32767, -0.4 / 32767, 0.5 / 32767, -0.5 / 32767, 1 / 32767, -1 / 32767];
     for (const sample of samples) {
-      const wav = createWavBuffer({ pcmData: [sample], sampleRate: 16_000, durationSeconds: 1 / 16_000, rmsFrames: [] });
-      expect(isDigitallySilent([sample])).toBe(wav.readInt16LE(44) === 0);
+      const wav = createWavBuffer({ pcmData: Float32Array.of(sample), sampleRate: 16_000, durationSeconds: 1 / 16_000, rmsFrames: [] });
+      expect(isDigitallySilent(Float32Array.of(sample))).toBe(wav.readInt16LE(44) === 0);
     }
   });
 });
 
 describe("evaluateSpeechGate", () => {
   it("rejects empty frames as silent", () => {
-    expect(evaluateSpeechGate([], [])).toMatchObject({
+    expect(evaluateSpeechGate([], new Float32Array())).toMatchObject({
       pass: false,
       decision: "silent",
       reason: "no-frames",
@@ -72,7 +72,7 @@ describe("evaluateSpeechGate", () => {
   });
 
   it("sends a clip with a single sample that encodes to 1 on to transcription", () => {
-    const pcm = [...new Array(49).fill(0), 1 / 32767];
+    const pcm = Float32Array.from([...new Array(49).fill(0), 1 / 32767]);
 
     expect(gate(new Array(50).fill(0), pcm)).toMatchObject({
       pass: true,

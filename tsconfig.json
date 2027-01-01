@@ -34,6 +34,10 @@
     "tests",
     "scripts/ab-transcription.ts",
     "scripts/ab-cleanup.ts",
-    "scripts/ab-compare.ts"
+    "scripts/ab-compare.ts",
+    "scripts/compare-speed.ts",
+    "scripts/split-decisions.ts",
+    "vitest.speed.config.ts",
+    ".claude/skills/verify-vaani/scripts/verify.ts"
   ]
 }

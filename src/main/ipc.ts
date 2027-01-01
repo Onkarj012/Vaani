@@ -1,6 +1,6 @@
 import { app, clipboard, ipcMain, shell, systemPreferences } from "electron";
 import { isAbsolute, join, normalize } from "node:path";
-import { homedir } from "node:os";
+import { dataPath } from "@main/dataPaths";
 import { autoUpdater } from "electron-updater";
 import { IpcChannel } from "@shared/ipc";
 import { assertValidWhisperModelName } from "@shared/whisperModels";
@@ -277,7 +277,7 @@ function isAudioClip(value: unknown): value is RecorderSubmission["clip"] {
   if (!isFiniteNumberInRange(value.sampleRate, 8_000, 192_000)) return false;
   if (value.gain !== undefined && !isFiniteNumberInRange(value.gain, 1, MAX_AUDIO_GAIN)) return false;
   if (!isFiniteNumberInRange(value.durationSeconds, 0, MAX_AUDIO_DURATION_SECONDS)) return false;
-  if (!Array.isArray(value.pcmData) || value.pcmData.length === 0 || value.pcmData.length > MAX_AUDIO_SAMPLES) return false;
+  if (!(value.pcmData instanceof Float32Array) || value.pcmData.length === 0 || value.pcmData.length > MAX_AUDIO_SAMPLES) return false;
   const sampleCheckCount = Math.min(value.pcmData.length, 4_096);
   const sampleCheckStep = sampleCheckCount === 1
     ? 1
@@ -984,7 +984,7 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
   // Local Whisper model management
   ipcMain.handle(IpcChannel.WhisperListModels, (event) => {
     requireAllowedSender(event, [mainWindow]);
-    const modelsDir = join(homedir(), ".vaani", "models");
+    const modelsDir = dataPath("models");
     return listDownloadedModels(modelsDir);
   });
 
@@ -992,7 +992,7 @@ export function registerIpcHandlers(opts: RegisterIpcHandlersOptions): void {
     requireAllowedSender(event, [mainWindow]);
     if (!isBoundedString(modelName, MAX_ID_LENGTH, false)) throw new Error("Invalid IPC payload");
     assertValidWhisperModelName(modelName);
-    const modelsDir = join(homedir(), ".vaani", "models");
+    const modelsDir = dataPath("models");
     const modelPath = join(modelsDir, `ggml-${modelName}.bin`);
     return loadWhisperModel(modelPath);
   });

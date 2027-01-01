@@ -4,7 +4,7 @@ import { createWavBuffer } from "@main/providers/shared/audioUtils";
 describe("STT audio utils", () => {
   it("creates a mono 16-bit PCM WAV buffer with expected headers", () => {
     const wav = createWavBuffer({
-      pcmData: [1, -1, 0],
+      pcmData: new Float32Array([1, -1, 0]),
       sampleRate: 16_000,
       durationSeconds: 0.0001875,
       rmsFrames: [],
@@ -22,7 +22,7 @@ describe("STT audio utils", () => {
 
   it("clamps out-of-range samples before encoding", () => {
     const wav = createWavBuffer({
-      pcmData: [2, -2],
+      pcmData: new Float32Array([2, -2]),
       sampleRate: 16_000,
       durationSeconds: 0.000125,
       rmsFrames: [],
@@ -30,5 +30,19 @@ describe("STT audio utils", () => {
 
     expect(wav.readInt16LE(44)).toBe(32767);
     expect(wav.readInt16LE(46)).toBe(-32767);
+  });
+
+  it("encodes a Float32Array clip to the known WAV bytes", () => {
+    const wav = createWavBuffer({
+      pcmData: new Float32Array([1, -1, 0]),
+      sampleRate: 16_000,
+      durationSeconds: 0.0001875,
+      rmsFrames: [],
+    });
+
+    expect(wav.toString("hex")).toBe(
+      "52494646" + "2a000000" + "57415645" + "666d7420" + "10000000" + "0100" + "0100" + "803e0000" + "007d0000"
+        + "0200" + "1000" + "64617461" + "06000000" + "ff7f" + "0180" + "0000",
+    );
   });
 });
