@@ -1,5 +1,4 @@
-import Groq from "groq-sdk";
-import { judgeFormatterReply, stripReasoningBlocks } from "@shared/contentGuard";
+import { stripReasoningBlocks } from "@shared/contentGuard";
 import type { FormattingProvider, FormattingResult } from "../types";
 import { formatterErrorReason, formatterResult } from "../types";
 import {
@@ -7,47 +6,61 @@ import {
   EMPTY_TRANSCRIPT_REASON,
   FORMATTED_REASON,
   FORMATTING_PROMPT,
+  LLM_TIMEOUT_MS,
   MIN_WORDS_FOR_FORMATTING,
   NO_API_KEY_REASON,
-  STRICT_FORMATTING_PROMPT,
   TOO_SHORT_REASON,
 } from "../formatting-constants";
 import { validateBearerEndpoint } from "../validation";
-import { createCancellationScope, isAbortError } from "@main/cancellation";
-import { defaultModelFor, providerModels } from "@shared/modelList";
+import { isAbortError, runWithDeadline } from "@main/cancellation";
+import { defaultModelFor, modelEntries, providerModels } from "@shared/modelList";
+import { GROQ_BASE_URL } from "./groqStt";
 
 const FORMATTING_MODEL = defaultModelFor("cleanup", "groq-llm");
 
-const FORMATTING_TIMEOUT_MS = 20_000;
+interface GroqChatReply {
+  choices?: Array<{ message?: { content?: string | null } }>;
+}
 
-// Why the formatter reply must be rejected, or null when its words check out. Matches the service's final guard.
-function contentRejection(rawText: string, candidate: string, fillers: readonly string[], literal: boolean | undefined): string | null {
-  return judgeFormatterReply(rawText, candidate, fillers, { speechNoise: !literal }).rejection;
+// Reasoning models spend seconds thinking on mechanical cleanup unless capped at low effort.
+function groqReasoningOptions(model: string): { reasoning_effort?: "low"; include_reasoning?: false } {
+  const isReasoning = modelEntries("cleanup", "groq-llm").find((entry) => entry.modelId === model)?.isReasoning === true;
+  return isReasoning ? { reasoning_effort: "low", include_reasoning: false } : {};
 }
 
 async function requestFormatting(apiKey: string, text: string, prompt: string, model: string, signal?: AbortSignal): Promise<string | null> {
-  const scope = createCancellationScope(signal, Date.now() + FORMATTING_TIMEOUT_MS);
-  try {
-    const groq = new Groq({ apiKey });
-    const response = await groq.chat.completions.create({
-      model,
-      temperature: 0,
-      max_completion_tokens: Math.max(256, text.length * 2),
-      messages: [
-        { role: "system", content: prompt },
-        { role: "user", content: `<transcript>\n${text}\n</transcript>` },
-      ],
-    }, { signal: scope.signal });
-    if (scope.signal.aborted) throw new Error("Groq formatting request timed out.");
-    return stripReasoningBlocks(response.choices[0]?.message?.content ?? "") || null;
-  } catch (err) {
-    if (signal?.aborted) throw err;
-    if (scope.signal.aborted) throw new Error("Groq formatting request timed out.");
-    if (isAbortError(err)) throw err;
-    throw err;
-  } finally {
-    scope.dispose();
-  }
+  const data = await runWithDeadline(signal, LLM_TIMEOUT_MS, async (deadlineSignal) => {
+    const response = await fetch(`${GROQ_BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        max_completion_tokens: Math.max(256, text.length * 2),
+        ...groqReasoningOptions(model),
+        messages: [
+          { role: "system", content: prompt },
+          { role: "user", content: `<transcript>\n${text}\n</transcript>` },
+        ],
+      }),
+      signal: deadlineSignal,
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      if (response.status === 401 || response.status === 403) {
+        throw Object.assign(new Error("Groq rejected the API key. Check it in Settings → API & Providers."), { status: response.status });
+      }
+      if (response.status === 429) {
+        throw Object.assign(new Error("Groq rate limit reached."), { status: response.status });
+      }
+      throw Object.assign(new Error(`Groq API request failed with status ${response.status}.`), { status: response.status });
+    }
+    return await response.json() as GroqChatReply;
+  });
+  return stripReasoningBlocks(data.choices?.[0]?.message?.content ?? "") || null;
 }
 
 export const GroqLlmProvider: FormattingProvider = {
@@ -66,15 +79,6 @@ export const GroqLlmProvider: FormattingProvider = {
       const model = options.model || FORMATTING_MODEL;
       const formatted = await requestFormatting(options.apiKey, text, options.systemPrompt || FORMATTING_PROMPT, model, options.signal);
       if (!formatted) return formatterResult("failed", text, EMPTY_REPLY_REASON);
-
-      if (contentRejection(text, formatted, options.fillerWords, options.literal)) {
-        const strictFormatted = await requestFormatting(options.apiKey, text, options.strictSystemPrompt || STRICT_FORMATTING_PROMPT, model, options.signal);
-        if (!strictFormatted) return formatterResult("failed", text, EMPTY_REPLY_REASON);
-        const strictRejection = contentRejection(text, strictFormatted, options.fillerWords, options.literal);
-        if (strictRejection) return formatterResult("rejected", text, strictRejection);
-        return formatterResult("ran", strictFormatted, FORMATTED_REASON);
-      }
-
       return formatterResult("ran", formatted, FORMATTED_REASON);
     } catch (error) {
       if (options.signal?.aborted || isAbortError(error)) throw error;
@@ -87,6 +91,6 @@ export const GroqLlmProvider: FormattingProvider = {
   },
 
   async validateApiKey(apiKey): Promise<{ valid: boolean; message: string }> {
-    return validateBearerEndpoint("Groq", "https://api.groq.com/openai/v1/models", apiKey);
+    return validateBearerEndpoint("Groq", `${GROQ_BASE_URL}/models`, apiKey);
   },
 };
