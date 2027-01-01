@@ -51,6 +51,8 @@ const config: ForgeConfig = {
       join(__dirname, "build", "Release", "vaani_native.node"),
       join(__dirname, "assets", "iconset", "trayTemplate.png"),
       join(__dirname, "assets", "iconset", "trayTemplate@2x.png"),
+      // Licence texts for the fonts in src/renderer/fonts.
+      ...["DM-Sans", "Fragment-Mono", "Funnel-Display"].map((font) => join(__dirname, "src", "renderer", "fonts", `OFL-${font}.txt`)),
     ],
     osxSign: {
       // A fixed identity keeps the macOS permissions granted across rebuilds.
