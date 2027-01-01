@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { DictationEntry, DictationTrace } from "@shared/types";
 import { useVaaniUi } from "@renderer/context/vaani-ui";
+import { useLocalDay } from "@renderer/hooks/useLocalDay";
 import AppIcon from "@renderer/components/ui/AppIcon";
 import { Button } from "@renderer/components/ui/button";
 import { Tag } from "@renderer/components/ui/tag";
@@ -45,6 +46,8 @@ export default function History() {
     deleteHistoryEntry,
     copyHistoryEntry,
   } = useVaaniUi();
+  // Re-renders at local midnight so a row's "11:41 PM" becomes "Yesterday, 11:41 PM".
+  useLocalDay();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q") ?? "";
   const requestedEditId = searchParams.get("editEntryId");
