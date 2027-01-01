@@ -161,6 +161,41 @@ describe("transcribe while speaking", () => {
     expect(finalText(service)).toBe(expected);
   });
 
+  it("does not ask for a second opinion on a quiet tail, so a pause before release costs no fallback request", async () => {
+    const { service, transcribe, replies, start } = createService();
+    const [first, tail] = [speech(22), speech(0.6)];
+    replies.set(first, { text: "First part." });
+    replies.set(tail, { text: "you" });
+    const sessionId = start();
+    service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
+    service.endHotkeySession();
+    await service.submitAudioClip({ sessionId, clip: joinedClip(first, tail), speechSegments: { count: 1, tailClip: tail, tailQuiet: true } });
+    expect(transcribe.mock.calls[0]?.[1]?.rejectResult).toBeTypeOf("function");
+    expect(transcribe.mock.calls[1]?.[1]?.rejectResult).toBeUndefined();
+  });
+
+  it("sends the whole recording as soon as a part fails, without waiting for the others", async () => {
+    const { service, transcribe, replies, start } = createService();
+    const [first, tail] = [speech(22), speech(3)];
+    const whole = joinedClip(first, tail);
+    const firstReply = deferred<Reply>();
+    replies.set(first, firstReply.promise);
+    replies.set(tail, new Promise<Reply>(() => undefined));
+    replies.set(whole, { text: "The whole recording." });
+    const sessionId = start();
+    service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
+    service.endHotkeySession();
+    const done = service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail, tailQuiet: false } });
+    await flush();
+    firstReply.resolve(new Error("503 service unavailable"));
+    await flush();
+    // The tail request is stopped, so it does not hold the link while the whole recording uploads.
+    expect(transcribe.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+    expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([first, tail, whole]);
+    await done;
+    expect(finalText(service)).toBe("The whole recording.");
+  });
+
   it("keeps real words on a quiet tail", async () => {
     const { service, replies, start } = createService();
     const [first, tail] = [speech(22), speech(1)];

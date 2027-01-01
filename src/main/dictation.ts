@@ -1385,7 +1385,8 @@ export class DictationService {
       retryClip: validationClip,
       deadlineAt: Date.now() + getTranscriptionTimeoutMs(clip),
       signal,
-      rejectResult: (candidate: TranscriptionResult) => decideTranscriptInsertion(candidate.rawText, qualityClip, candidate.quality, hintTerms).action === "retry",
+      // A quiet tail is the pause after the last word, where a doubtful reply means no words. Asking the fallback provider only adds wait.
+      ...(part === "quiet-tail" ? {} : { rejectResult: (candidate: TranscriptionResult) => decideTranscriptInsertion(candidate.rawText, qualityClip, candidate.quality, hintTerms).action === "retry" }),
     });
     const decision = finalizeTranscriptDecision(decideTranscriptInsertion(result.rawText, qualityClip, result.quality, hintTerms));
     if (decision.action === "insert") return result;

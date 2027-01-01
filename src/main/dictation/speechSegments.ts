@@ -33,12 +33,16 @@ export class SpeechSegmentQueue {
   private queue: Promise<void> = Promise.resolve();
   private failure: string | null = null;
   private readonly detach: () => void;
+  // Settles on the first failure, so release does not wait for parts whose text will not be used.
+  private readonly failed: Promise<void>;
+  private reportFailed: () => void = () => undefined;
 
   constructor(
     private readonly transcribe: SpeechPartTranscriber,
     parentSignal: AbortSignal | undefined,
     private readonly now: () => number = Date.now,
   ) {
+    this.failed = new Promise((done) => { this.reportFailed = done; });
     const onAbort = () => this.cancel("cancelled");
     if (parentSignal?.aborted) this.cancel("cancelled");
     else parentSignal?.addEventListener("abort", onAbort, { once: true });
@@ -62,7 +66,7 @@ export class SpeechSegmentQueue {
   }
 
   cancel(reason: string): void {
-    this.failure ??= reason;
+    this.fail(reason);
     this.controller.abort(reason);
     this.detach?.();
   }
@@ -81,6 +85,7 @@ export class SpeechSegmentQueue {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = await Promise.race([
       Promise.all(parts.map((part) => part.done)).then(() => false),
+      this.failed.then(() => false),
       new Promise<boolean>((done) => { timer = setTimeout(() => done(true), budgetMs); }),
     ]);
     clearTimeout(timer);
@@ -111,6 +116,7 @@ export class SpeechSegmentQueue {
 
   private fail(reason: string): void {
     this.failure ??= reason;
+    this.reportFailed();
   }
 
   private waitBudgetMs(recordingSeconds: number): number {
