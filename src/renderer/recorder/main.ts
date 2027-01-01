@@ -8,7 +8,7 @@ import {
   trimLeadingSilence,
 } from "./pcmUtils";
 import pcmWorkletUrl from "./pcmWorklet.ts?url";
-import { quietThresholdFromNoise, trailingRms, waitForRendererDrain } from "@shared/recorderTail";
+import { quietThresholdFromNoise, rendererTailGraceMs, trailingRms, waitForRendererDrain } from "@shared/recorderTail";
 
 const FRAME_REPORT_INTERVAL_MS = 50;
 const VISUAL_BAR_COUNT = 9;
@@ -182,7 +182,7 @@ async function stopRecording(sessionId: string): Promise<void> {
   const stopRequestedAt = Date.now();
   quietThreshold = quietThresholdFromNoise(sessionFrames.map((frame) => frame.rms));
   lastLoudFrameAt = lastLoudFrameAtOrAbove(quietThreshold);
-  await waitForRendererDrain(stopRequestedAt, () => lastLoudFrameAt, () => activeSessionId === sessionId);
+  await waitForRendererDrain(stopRequestedAt, () => lastLoudFrameAt, () => activeSessionId === sessionId, rendererTailGraceMs(stopRequestedAt, lastLoudFrameAt));
   if (activeSessionId !== sessionId) return;
 
   const inputRate = audioContext?.sampleRate ?? DEFAULT_INPUT_SAMPLE_RATE;

@@ -166,8 +166,10 @@ describe("a provider timeout starts a cooldown", () => {
     const groq = vi.fn<Transcribe>().mockResolvedValueOnce(lowConfidence).mockResolvedValue(result("primary"));
     const openrouter = vi.fn<Transcribe>().mockResolvedValue(result("fallback"));
     const { service } = setup(groq, openrouter);
+    // Clips of 2 s or less with a few words keep a low-confidence result, so this needs a longer one.
+    const longer: AudioClip = { ...clip, durationSeconds: 3 };
 
-    await expect(service.transcribe(clip)).resolves.toMatchObject({ rawText: "fallback" });
+    await expect(service.transcribe(longer)).resolves.toMatchObject({ rawText: "fallback" });
     await expect(service.transcribe(clip)).resolves.toMatchObject({ rawText: "primary" });
   });
 

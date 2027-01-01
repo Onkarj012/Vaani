@@ -1,6 +1,10 @@
 export const STOP_TAIL_GRACE_MS = 300;
 // First quiet check for the renderer stream. A word still being said after release needs this long to show up as loud.
 export const RENDERER_TAIL_GRACE_MS = 300;
+// First check after a pause that ended well before stop. The speaker had already finished, so the tail can end sooner.
+export const FAST_TAIL_GRACE_MS = 150;
+// Quiet time before stop that counts as a pause. Shorter quiet may still be a word being said.
+export const PRE_STOP_QUIET_MS = 250;
 export const STOP_QUIET_MS = 120;
 // Auto gain lifts room noise at the end of a clip, so the tail rarely reads as quiet. The cap bounds the wait.
 export const STOP_MAX_WAIT_MS = 450;
@@ -25,22 +29,33 @@ export function quietThresholdFromNoise(frameRms: readonly number[]): number {
   return Math.min(STOP_QUIET_MAX_RMS, Math.max(STOP_QUIET_RMS, floor * 1.5));
 }
 
-export function shouldFinishRendererDrain(elapsedMs: number, quietForMs: number): boolean {
-  return elapsedMs >= STOP_MAX_WAIT_MS || (elapsedMs >= RENDERER_TAIL_GRACE_MS && quietForMs >= STOP_QUIET_MS);
+// The first-check grace: FAST_TAIL_GRACE_MS after a pause of PRE_STOP_QUIET_MS or more before stop, otherwise the default.
+export function rendererTailGraceMs(stopRequestedAt: number, lastLoudFrameAt: number): number {
+  return lastLoudFrameAt > 0 && stopRequestedAt - lastLoudFrameAt >= PRE_STOP_QUIET_MS ? FAST_TAIL_GRACE_MS : RENDERER_TAIL_GRACE_MS;
+}
+
+export function shouldFinishRendererDrain(elapsedMs: number, quietForMs: number, graceMs = RENDERER_TAIL_GRACE_MS): boolean {
+  return elapsedMs >= STOP_MAX_WAIT_MS || (elapsedMs >= graceMs && quietForMs >= STOP_QUIET_MS);
 }
 
 // Waits for the tail after stop, ending once audio has been quiet long enough or the cap is reached.
-export async function waitForRendererDrain(stopRequestedAt: number, getLastLoudFrameAt: () => number, isActive: () => boolean): Promise<void> {
+export async function waitForRendererDrain(
+  stopRequestedAt: number,
+  getLastLoudFrameAt: () => number,
+  isActive: () => boolean,
+  graceMs = RENDERER_TAIL_GRACE_MS,
+): Promise<void> {
+  const grace = Math.min(Math.max(0, graceMs), STOP_MAX_WAIT_MS);
   await new Promise<void>((resolve) => {
     const poll = (): void => {
       const elapsed = Date.now() - stopRequestedAt;
-      if (!isActive() || shouldFinishRendererDrain(elapsed, Date.now() - getLastLoudFrameAt())) {
+      if (!isActive() || shouldFinishRendererDrain(elapsed, Date.now() - getLastLoudFrameAt(), grace)) {
         resolve();
       } else {
         setTimeout(poll, Math.min(STOP_POLL_MS, STOP_MAX_WAIT_MS - elapsed));
       }
     };
-    setTimeout(poll, RENDERER_TAIL_GRACE_MS);
+    setTimeout(poll, grace);
   });
 }
 

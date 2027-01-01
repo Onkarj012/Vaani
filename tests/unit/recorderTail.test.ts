@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RENDERER_TAIL_GRACE_MS, STOP_MAX_WAIT_MS, STOP_QUIET_MAX_RMS, STOP_QUIET_RMS, quietThresholdFromNoise, trailingRms, waitForRendererDrain } from "@shared/recorderTail";
+import { FAST_TAIL_GRACE_MS, PRE_STOP_QUIET_MS, RENDERER_TAIL_GRACE_MS, STOP_MAX_WAIT_MS, STOP_QUIET_MAX_RMS, STOP_QUIET_RMS, quietThresholdFromNoise, rendererTailGraceMs, trailingRms, waitForRendererDrain } from "@shared/recorderTail";
 
 afterEach(() => vi.useRealTimers());
 
@@ -98,5 +98,73 @@ describe("renderer stop drain", () => {
     }
     await drain;
     expect(finishedAt - startedAt).toBe(STOP_MAX_WAIT_MS);
+  });
+});
+
+describe("pause-aware stop tail", () => {
+  it("ends at the fast grace when the last loud frame was 400 ms before stop", async () => {
+    vi.useFakeTimers();
+    const stopRequestedAt = Date.now();
+    const lastLoudFrameAt = stopRequestedAt - 400;
+    let finishedAt = 0;
+    const drain = waitForRendererDrain(stopRequestedAt, () => lastLoudFrameAt, () => true, rendererTailGraceMs(stopRequestedAt, lastLoudFrameAt))
+      .then(() => { finishedAt = Date.now(); });
+    await vi.advanceTimersByTimeAsync(FAST_TAIL_GRACE_MS - 1);
+    expect(finishedAt).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await drain;
+    expect(finishedAt - stopRequestedAt).toBe(150);
+  });
+
+  it("keeps the default grace when the last loud frame was 50 ms before stop", async () => {
+    vi.useFakeTimers();
+    const stopRequestedAt = Date.now();
+    const lastLoudFrameAt = stopRequestedAt - 50;
+    let finishedAt = 0;
+    const drain = waitForRendererDrain(stopRequestedAt, () => lastLoudFrameAt, () => true, rendererTailGraceMs(stopRequestedAt, lastLoudFrameAt))
+      .then(() => { finishedAt = Date.now(); });
+    await vi.advanceTimersByTimeAsync(RENDERER_TAIL_GRACE_MS - 1);
+    expect(finishedAt).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await drain;
+    expect(finishedAt - stopRequestedAt).toBe(RENDERER_TAIL_GRACE_MS);
+  });
+
+  it("keeps draining when a loud frame arrives 100 ms into the fast tail", async () => {
+    vi.useFakeTimers();
+    const stopRequestedAt = Date.now();
+    let lastLoudFrameAt = stopRequestedAt - 400;
+    const grace = rendererTailGraceMs(stopRequestedAt, lastLoudFrameAt);
+    setTimeout(() => { lastLoudFrameAt = Date.now(); }, 100);
+    let finishedAt = 0;
+    const drain = waitForRendererDrain(stopRequestedAt, () => lastLoudFrameAt, () => true, grace)
+      .then(() => { finishedAt = Date.now(); });
+    await vi.advanceTimersByTimeAsync(STOP_MAX_WAIT_MS);
+    await drain;
+    const elapsed = finishedAt - stopRequestedAt;
+    expect(elapsed).toBeGreaterThanOrEqual(100 + 120);
+    expect(elapsed).toBeLessThanOrEqual(STOP_MAX_WAIT_MS);
+  });
+
+  it("uses the default grace when no loud frame was recorded", () => {
+    expect(rendererTailGraceMs(Date.now(), 0)).toBe(RENDERER_TAIL_GRACE_MS);
+  });
+
+  it("switches to the fast grace exactly at the pause threshold", () => {
+    const stopRequestedAt = 10_000;
+    expect(rendererTailGraceMs(stopRequestedAt, stopRequestedAt - PRE_STOP_QUIET_MS)).toBe(FAST_TAIL_GRACE_MS);
+    expect(rendererTailGraceMs(stopRequestedAt, stopRequestedAt - PRE_STOP_QUIET_MS + 1)).toBe(RENDERER_TAIL_GRACE_MS);
+  });
+
+  it("clamps an oversized grace to the stop cap", async () => {
+    vi.useFakeTimers();
+    const stopRequestedAt = Date.now();
+    const lastLoudFrameAt = stopRequestedAt - 400;
+    let finishedAt = 0;
+    const drain = waitForRendererDrain(stopRequestedAt, () => lastLoudFrameAt, () => true, 10_000)
+      .then(() => { finishedAt = Date.now(); });
+    await vi.advanceTimersByTimeAsync(STOP_MAX_WAIT_MS);
+    await drain;
+    expect(finishedAt - stopRequestedAt).toBe(STOP_MAX_WAIT_MS);
   });
 });

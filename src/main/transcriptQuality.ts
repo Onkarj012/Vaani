@@ -76,8 +76,11 @@ export function decideTranscriptInsertion(
     return { action: "retry", reason: "common-silence-hallucination" };
   }
 
-  if (quality?.noSpeechProbability != null && quality.noSpeechProbability >= 0.6) {
-    return { action: "retry", reason: "provider-no-speech-probability" };
+  if (isHighNoSpeechProbability(quality)) {
+    const likelyRealSpeech = !lowSpeechAudio && tokens.length > 4 && (quality?.avgLogprob == null || quality.avgLogprob > -1.0);
+    if (!likelyRealSpeech) {
+      return { action: "retry", reason: "provider-no-speech-probability" };
+    }
   }
 
   if (quality?.confidence != null && quality.confidence < 0.35) {
@@ -130,10 +133,18 @@ function hintEchoTermCount(tokens: readonly string[], hints: readonly string[]):
   return Number.isFinite(count) ? count : 0;
 }
 
+export function isHighNoSpeechProbability(quality: TranscriptionQualityMetadata | undefined): boolean {
+  if (!quality) return false;
+  if (quality.segmentNoSpeechProbabilities && quality.segmentNoSpeechProbabilities.length > 0) {
+    return quality.segmentNoSpeechProbabilities.every((prob) => prob >= 0.6);
+  }
+  return quality.noSpeechProbability != null && quality.noSpeechProbability >= 0.6;
+}
+
 function hasLowProviderConfidence(quality: TranscriptionQualityMetadata | undefined): boolean {
   if (!quality) return false;
   return (quality.confidence != null && quality.confidence < 0.35)
-    || (quality.noSpeechProbability != null && quality.noSpeechProbability >= 0.6)
+    || isHighNoSpeechProbability(quality)
     || (quality.avgLogprob != null && quality.avgLogprob < -1.2);
 }
 
