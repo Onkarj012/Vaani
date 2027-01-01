@@ -104,8 +104,8 @@ export default function History() {
   const openIndex = visibleEntries.findIndex((entry) => entry.id === openId);
   const focusedIndex = visibleEntries.findIndex((entry) => entry.id === focusedId);
   const heights: RowHeights = { row: rows.row, open: rows.open, openIndex };
-  // The focused row keeps its neighbours, so Tab and Shift+Tab reach the next row after scrolling away.
-  const keep = focusedIndex < 0 ? [openIndex] : [openIndex, focusedIndex - 1, focusedIndex, focusedIndex + 1];
+  // Rows the keyboard can reach next stay in the page: the first and last, where focus enters the list, and the focused row's neighbours.
+  const keep = [openIndex, 0, visibleEntries.length - 1, ...(focusedIndex < 0 ? [] : [focusedIndex - 1, focusedIndex, focusedIndex + 1])];
 
   // Measures rows and works out which ones the scroll position needs. Kept in a ref so the
   // scroll and resize listeners always see the current list.
@@ -499,8 +499,8 @@ export default function History() {
 
 type WindowItem = { key: string; index: number; gap?: undefined } | { key: string; gap: number };
 
-// The rendered rows in order, with spacers for the rows left out. Rows in `keep` (the open row, the
-// focused row and its neighbours) stay rendered off screen, so an edit in progress and keyboard focus survive scrolling.
+// The rendered rows in order, with spacers for the rows left out. Rows in `keep` stay
+// rendered off screen, so an edit in progress and keyboard focus survive scrolling.
 function windowRows(
   count: number,
   range: { start: number; end: number },
