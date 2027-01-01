@@ -104,6 +104,8 @@ export default function History() {
   const openIndex = visibleEntries.findIndex((entry) => entry.id === openId);
   const focusedIndex = visibleEntries.findIndex((entry) => entry.id === focusedId);
   const heights: RowHeights = { row: rows.row, open: rows.open, openIndex };
+  // The focused row keeps its neighbours, so Tab and Shift+Tab reach the next row after scrolling away.
+  const keep = focusedIndex < 0 ? [openIndex] : [openIndex, focusedIndex - 1, focusedIndex, focusedIndex + 1];
 
   // Measures rows and works out which ones the scroll position needs. Kept in a ref so the
   // scroll and resize listeners always see the current list.
@@ -286,7 +288,7 @@ export default function History() {
           </p>
         ) : (
           <div ref={rowsRef}>
-          {windowRows(visibleEntries.length, rows, heights, [openIndex, focusedIndex]).map((item) => {
+          {windowRows(visibleEntries.length, rows, heights, keep).map((item) => {
             if (item.gap !== undefined)
               return <div key={item.key} aria-hidden="true" style={{ height: item.gap }} />;
             const entry = visibleEntries[item.index]!;
@@ -321,10 +323,10 @@ export default function History() {
                 >
                   <AppIcon name={app} bundleId={entry.appBundleId} size={30} />
                   <span className="min-w-0">
-                    <span className="block truncate text-[14px] font-medium text-ink">
+                    <span className="block h-[1lh] truncate text-[14px] font-medium text-ink">
                       {entry.cleanedText.split("\n")[0] || "Empty dictation"}
                     </span>
-                    <span className="mt-1 block truncate text-xs text-muted">
+                    <span className="mt-1 block h-[1lh] truncate text-xs text-muted">
                       {app}
                       <span className="hidden @max-[720px]/main:inline">
                         {" "}
@@ -497,8 +499,8 @@ export default function History() {
 
 type WindowItem = { key: string; index: number; gap?: undefined } | { key: string; gap: number };
 
-// The rendered rows in order, with spacers for the rows left out. Rows in `keep` (the open and the
-// focused row) stay rendered off screen, so an edit in progress and keyboard focus survive scrolling.
+// The rendered rows in order, with spacers for the rows left out. Rows in `keep` (the open row, the
+// focused row and its neighbours) stay rendered off screen, so an edit in progress and keyboard focus survive scrolling.
 function windowRows(
   count: number,
   range: { start: number; end: number },

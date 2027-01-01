@@ -143,4 +143,20 @@ describe("time labels", () => {
     expect(time).not.toHaveBeenCalled();
     expect(date).not.toHaveBeenCalled();
   });
+
+  it("follow a time zone change even when today's offset stays the same", () => {
+    const original = process.env.TZ;
+    // Denver and Phoenix share an offset in winter, but Denver is an hour ahead in September.
+    const winter = new Date("2026-12-30T18:00:00Z");
+    const september = "2026-09-10T18:00:00Z";
+    try {
+      process.env.TZ = "America/Denver";
+      expect(historyTimeLabel(september, winter)).toBe("10 Sep, 12:00 PM");
+      process.env.TZ = "America/Phoenix";
+      expect(historyTimeLabel(september, winter)).toBe("10 Sep, 11:00 AM");
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  });
 });
