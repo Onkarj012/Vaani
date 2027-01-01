@@ -60,6 +60,7 @@ export const DEFAULT_SETTINGS: Settings = {
   contextAwarenessEnabled: false,
   micDeviceId: undefined,
   preWarmMic: false,
+  transcribeWhileSpeaking: false,
   captureBackend: "renderer",
   captureProcessing: "default",
   stylePreset: "plain",

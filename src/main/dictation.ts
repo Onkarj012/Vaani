@@ -24,6 +24,7 @@ import type {
   ProviderAttemptTrace,
   RecorderFailure,
   CaptureLevels,
+  RecorderSpeechSegment,
   RecorderSubmission,
   SelectionRange,
   Settings,
@@ -48,8 +49,9 @@ import { SettingsStore } from "./store/settings";
 import { CredentialsStore } from "./store/credentials";
 import { applyDictionary, cleanupText, clipboardSnippetExpands, hasSpokenContent, removeSpeechNoise, stripSoundTags } from "./text/cleanup";
 import { detectDictionarySuggestions, isAutoLearnableDictionarySuggestion, isValidDictionarySuggestion } from "@shared/dictionarySuggestions";
-import { buildVocabularyTerms, getTranscriptionTimeoutMs, TranscriptionCancelledError, TranscriptionDeadlineExceededError, TranscriptionChainError, TranscriptionService, type FormatTranscriptTraceResult } from "./transcription";
+import { buildVocabularyTerms, getTranscriptionTimeoutMs, joinSegmentResults, TranscriptionCancelledError, TranscriptionDeadlineExceededError, TranscriptionChainError, TranscriptionService, type FormatTranscriptTraceResult, type TranscribeOptions } from "./transcription";
 import { SessionTimers } from "./dictation/sessionTimers";
+import { SpeechSegmentQueue } from "./dictation/speechSegments";
 import { decideTranscriptInsertion, finalizeTranscriptDecision } from "./transcriptQuality";
 import { mergeDictationTracePatch } from "./dictationTraceSnapshot";
 import { FORMATTER_KEY_REJECTED_REASON, liveFormattingTimeoutMs, NO_API_KEY_REASON, NO_PROVIDER_REASON } from "./providers/formatting-constants";
@@ -66,6 +68,8 @@ import { createDictationBugReport } from "./dictationBugReport";
 const FINALIZATION_TIMEOUT_MS = 4_000;
 const REFORMAT_TIMEOUT_MS = 20_000;
 const AUDIO_FRAME_TIMEOUT_MS = 1_600;
+// A shorter last part is transcribed together with the one before it. Speech models invent words on short, mostly silent clips.
+const MIN_LONE_TAIL_SECONDS = 5;
 const RECORDER_START_TIMEOUT_MS = 5_000;
 const STALE_SESSION_TIMEOUT_MS = 60_000;
 // Room under the IPC clip limit for the pre-roll added before the timer starts and the tail captured after the stop,
@@ -155,6 +159,8 @@ export class DictationService {
   // Set when quit starts. No new dictation may start after it.
   private closingForQuit = false;
   private sessionAbortController: AbortController | null = null;
+  // Segments of the active recording transcribed while the user speaks. Null when the setting or session rules it out.
+  private speechSegments: SpeechSegmentQueue | null = null;
   private readonly recoveryActionAbortControllers = new Set<AbortController>();
   private sessionGeneration = 0;
   private readonly recordedInsertionOutcomes = new Set<string>();
@@ -276,16 +282,19 @@ export class DictationService {
     this.activeTarget = this.appDetector.getContext();
     const settings = this.settings.get();
     const profile = resolveAppProfile(settings.appProfiles ?? [], this.activeTarget?.appBundleId);
-    this.activeSessionSettings = captureSessionSettings({
+    const sessionSettings = captureSessionSettings({
       ...settings,
       ...resolveSessionModels(settings, profile),
       language: resolveProfileLanguage(profile?.language, settings.language),
       customPrompt: profile?.customPrompt ?? settings.customPrompt,
     });
+    this.activeSessionSettings = sessionSettings;
     settlePendingCaretMove();
     this.activeSelection = this.captureSelection(this.activeTarget);
     this.activeTargetValue = isExternalTarget(this.activeTarget) ? safeFocusedValue() : null;
     this.activeTargetIdentity = isExternalTarget(this.activeTarget) ? safeFocusedElementIdentity() : null;
+    this.speechSegments?.cancel("new-dictation");
+    this.speechSegments = this.createSpeechSegmentQueue(settings, sessionSettings, this.activeTarget, this.sessionAbortController.signal);
     this.recoveryEntryReady = this.startRecoveryEntry(sessionId).catch((error) => {
       debug("recovery", "entry creation failed", { sessionId, message: error instanceof Error ? error.message : String(error) });
     });
@@ -410,6 +419,13 @@ export class DictationService {
     }
   }
 
+  // A finished part of the recording in progress. It is transcribed now and used only if the whole set holds up at release.
+  submitSpeechSegment(payload: RecorderSpeechSegment): void {
+    if (!this.isCurrentSession(payload.sessionId)) return;
+    if (this.state.status !== "recording" && this.state.status !== "finalizing") return;
+    this.speechSegments?.add(payload.segmentIndex, payload.clip);
+  }
+
   async submitAudioClip(payload: RecorderSubmission): Promise<void> {
     if (this.state.status !== "finalizing" || payload.sessionId !== this.state.sessionId) {
       return;
@@ -486,7 +502,7 @@ export class DictationService {
       const transcriptionDeadlineAt = sttStartedAt + transcriptionTimeoutMs;
       const qualityClip = preGainClip(payload.clip);
       const hintTerms = buildVocabularyTerms(settings);
-      const transcription = await this.transcription.transcribe(payload.clip, {
+      const wholeOptions: TranscribeOptions = {
         sessionSettings: snapshot,
         speechContext: { trimmedDurationSeconds: validationClip.durationSeconds, speechGatePassed: speechGate.decision === "speech" },
         languageOverride: language,
@@ -495,7 +511,25 @@ export class DictationService {
           deadlineAt: transcriptionDeadlineAt,
           signal: operationSignal,
         rejectResult: (result: TranscriptionResult) => decideTranscriptInsertion(result.rawText, qualityClip, result.quality, hintTerms).action === "retry",
-      });
+      };
+      // Kept on the service until it settles, so a failure or reset after release still stops its requests.
+      const segments = this.speechSegments;
+      let transcription = segments && payload.speechSegments
+        ? await this.transcribeFromSegments(segments, payload.clip, payload.speechSegments)
+        : null;
+      if (!payload.speechSegments) segments?.cancel("no segments were cut");
+      if (this.speechSegments === segments) this.speechSegments = null;
+      // A failure while the parts settled already ended this dictation.
+      if (segments && this.getState().status !== "transcribing") return;
+      if (!this.isCurrentSession(payload.sessionId) || operationSignal?.aborted) return;
+      if (!transcription) {
+        if (segments && payload.speechSegments) {
+          // The whole recording gets its full time, as today, from the moment it is sent.
+          wholeOptions.deadlineAt = Date.now() + transcriptionTimeoutMs;
+          this.armStaleSessionGuard(payload.sessionId, Math.max(STALE_SESSION_TIMEOUT_MS, transcriptionTimeoutMs + liveFormattingTimeoutMs(snapshot.formattingProvider) + STALE_GUARD_GRACE_MS));
+        }
+        transcription = await this.transcription.transcribe(payload.clip, wholeOptions);
+      }
       if (!this.isCurrentSession(payload.sessionId) || operationSignal?.aborted) return;
       void this.patchTrace(payload.sessionId, { sttDoneAt: new Date().toISOString() });
       const qualityDecision = finalizeTranscriptDecision(decideTranscriptInsertion(transcription.rawText, qualityClip, transcription.quality, hintTerms));
@@ -806,6 +840,7 @@ export class DictationService {
   }
 
   reportHotkeyUnavailable(message: string): void {
+    this.speechSegments?.cancel("hotkey-unavailable");
     // Cancel queued starts and active capture before clearing the session.
     if (this.activeSessionId && this.isLiveSession()) this.recorder?.abortRecording?.(this.activeSessionId);
     this.clearTimers();
@@ -1318,6 +1353,51 @@ export class DictationService {
 
   // True while a dictation is starting, recording, finalizing, or transcribing.
   // True while the recorder may hold the mic for the active session.
+  // Segment work runs only for live cloud dictation with the setting on. Offline mode, local Whisper and recovery send the whole clip.
+  private createSpeechSegmentQueue(settings: Settings, snapshot: SessionSettingsSnapshot, target: AppContextResult | null, signal: AbortSignal): SpeechSegmentQueue | null {
+    const session = restoreSessionSettings(snapshot);
+    const provider = resolveAppProfile(session.appProfiles ?? [], target?.appBundleId ?? null)?.transcriptionProvider || session.transcriptionProvider;
+    if (!settings.transcribeWhileSpeaking || session.offlineMode === "always-offline" || provider === "local-whisper") return null;
+    return new SpeechSegmentQueue((clip, partSignal) => this.transcribeSpeechPart(clip, partSignal, snapshot, target), signal);
+  }
+
+  // Joined text of the segments and the tail, or null when the whole recording must be sent instead.
+  private async transcribeFromSegments(segments: SpeechSegmentQueue, clip: AudioClip, summary: NonNullable<RecorderSubmission["speechSegments"]>): Promise<TranscriptionResult | null> {
+    const { tailClip } = summary;
+    const joinTail = summary.tailQuiet || tailClip.durationSeconds < MIN_LONE_TAIL_SECONDS
+      || evaluateSpeechGate(tailClip.rmsFrames, tailClip.pcmData).decision !== "speech";
+    const outcome = await segments.settle(summary.count, clip, tailClip, joinTail);
+    if ("fallback" in outcome) {
+      debug("dictation", `speech segments not used, sending the whole recording: ${outcome.fallback}`);
+      return null;
+    }
+    debug("dictation", `speech segments used: ${outcome.results.length} parts`);
+    return joinSegmentResults(outcome.results, outcome.durationsSeconds);
+  }
+
+  // One part of the recording, with the provider, model, language, hints and quality rules of the whole-clip request.
+  private async transcribeSpeechPart(clip: AudioClip, signal: AbortSignal, snapshot: SessionSettingsSnapshot, target: AppContextResult | null): Promise<TranscriptionResult | null> {
+    const settings = restoreSessionSettings(snapshot);
+    const appProfile = resolveAppProfile(settings.appProfiles ?? [], target?.appBundleId ?? null);
+    const validationClip = trimSilence(clip, settings.silenceThreshold);
+    const speechGate = evaluateSpeechGate(clip.rmsFrames, clip.pcmData);
+    if (speechGate.decision === "silent") return null;
+    const qualityClip = preGainClip(clip);
+    const hintTerms = buildVocabularyTerms(settings);
+    const result = await this.transcription.transcribe(clip, {
+      sessionSettings: snapshot,
+      speechContext: { trimmedDurationSeconds: validationClip.durationSeconds, speechGatePassed: speechGate.decision === "speech" },
+      languageOverride: resolveProfileLanguage(appProfile?.language, settings.language),
+      ...(appProfile?.transcriptionProvider ? { providerOverride: appProfile.transcriptionProvider } : {}),
+      retryClip: validationClip,
+      deadlineAt: Date.now() + getTranscriptionTimeoutMs(clip),
+      signal,
+      rejectResult: (candidate: TranscriptionResult) => decideTranscriptInsertion(candidate.rawText, qualityClip, candidate.quality, hintTerms).action === "retry",
+    });
+    // Stricter than the whole clip: text that is still doubtful after the fallback provider sends the whole recording.
+    return decideTranscriptInsertion(result.rawText, qualityClip, result.quality, hintTerms).action === "insert" ? result : null;
+  }
+
   private isCaptureStage(): boolean {
     return this.state.status === "starting" || this.state.status === "recording" || this.state.status === "finalizing";
   }
@@ -1620,6 +1700,7 @@ export class DictationService {
 
   private failSession(sessionId: string, message: string, reason: DictationRejectionReason = "transcription_error", providerAttempts: ProviderAttemptTrace[] = [], signal?: AbortSignal, errorClass?: RecoveryErrorClass, tracePatch: Partial<DictationTrace> = {}): void {
     if (!this.isCurrentSession(sessionId)) return;
+    this.speechSegments?.cancel("session-failed");
     // Release the mic, including a start that is still opening.
     if (this.isCaptureStage()) this.recorder?.abortRecording?.(sessionId);
     void this.transitionRecovery(sessionId, "recoverable", { error: { class: errorClass ?? recoveryErrorClass(reason), detail: message }, providerAttempts: providerAttempts.map(mapProviderAttempt), signal });
@@ -1639,6 +1720,8 @@ export class DictationService {
       if (this.isCaptureStage()) this.recorder?.abortRecording?.(this.activeSessionId);
     }
     this.sessionAbortController?.abort("session-reset");
+    this.speechSegments?.cancel("session-reset");
+    this.speechSegments = null;
     this.clearTimers();
     this.activeSessionId = null;
     this.activeSessionSettings = null;

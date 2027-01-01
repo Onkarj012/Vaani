@@ -494,6 +494,8 @@ export interface Settings {
   contextAwarenessEnabled: boolean;
   micDeviceId?: string;
   preWarmMic: boolean;
+  /** Transcribes finished parts of a long recording while the user is still speaking. */
+  transcribeWhileSpeaking: boolean;
   captureBackend: CaptureBackend;
   captureProcessing: CaptureProcessing;
   stylePreset: "plain" | "developer" | "casual" | "formal" | "email";
@@ -554,6 +556,18 @@ export interface RecorderSubmission {
   clip: AudioClip;
   tailMetrics?: { lastFrameAfterStopMs: number; trailingRms: number };
   captureSettings?: CaptureTrackSettings;
+  /**
+   * Set only when the recorder cut and sent speech segments: how many, and the audio after the last cut.
+   * tailQuiet: almost nothing after the last cut reached the recorder's pause level.
+   */
+  speechSegments?: { count: number; tailClip: AudioClip; tailQuiet: boolean };
+}
+
+/** One finished part of a recording still in progress, cut at a pause. */
+export interface RecorderSpeechSegment {
+  sessionId: string;
+  segmentIndex: number;
+  clip: AudioClip;
 }
 
 export interface RecorderFailure {
@@ -573,6 +587,7 @@ export interface RecorderSuspensionAck {
 export interface RecorderConfig {
   micDeviceId?: string;
   preWarmMic: boolean;
+  transcribeWhileSpeaking?: boolean;
   captureBackend?: CaptureBackend;
   captureProcessing?: CaptureProcessing;
 }
@@ -666,6 +681,7 @@ declare global {
       onPauseCapture: (cb: (payload: RecorderCommand) => void) => () => void;
       onResumeCapture: (cb: (payload: RecorderCommand) => void) => () => void;
       submitAudioClip: (payload: RecorderSubmission) => Promise<void>;
+      submitSpeechSegment: (payload: RecorderSpeechSegment) => Promise<void>;
       reportRecorderReady: () => Promise<void>;
       reportRecorderStarted: (sessionId: string) => Promise<void>;
       reportAudioFrame: (frame: AudioVisualFrame) => Promise<void>;

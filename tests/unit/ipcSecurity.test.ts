@@ -83,6 +83,7 @@ describe("IPC security boundaries", () => {
     showDictionarySuggestions: vi.fn(),
     purgeAutoSuggestedCorrections: vi.fn(() => DEFAULT_SETTINGS),
     submitAudioClip: vi.fn(),
+    submitSpeechSegment: vi.fn(),
     reportRecorderReady: vi.fn(),
     reportRecorderStarted: vi.fn(),
     updateAudioLevel: vi.fn(),
@@ -251,6 +252,52 @@ describe("IPC security boundaries", () => {
     await handler?.({ sender: recorderSender }, { sessionId: "session-1", clip, captureSettings: { echoCancellation: true } });
     expect(submit).toHaveBeenCalledTimes(1);
     await handler?.({ sender: recorderSender }, { sessionId: "session-1", clip, captureSettings: { echoCancellation: "yes" } });
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts a speech segment only from the recorder renderer and only with a valid payload", async () => {
+    const handler = invokeHandlers.get(IpcChannel.SubmitSpeechSegment);
+    const submit = vi.mocked(dictation.submitSpeechSegment);
+    submit.mockClear();
+    const clip = { pcmData: Float32Array.of(0, 0.5), sampleRate: 16_000, durationSeconds: 0.000125, rmsFrames: [0.25] };
+    const payload = { sessionId: "session-1", segmentIndex: 0, clip };
+    await handler?.({ sender: recorderSender }, payload);
+    expect(submit).toHaveBeenCalledWith(payload);
+    expect(() => handler?.({ sender: mainSender }, payload)).toThrow("Unauthorized IPC sender");
+    expect(() => handler?.({ sender: untrustedSender }, payload)).toThrow("Unauthorized IPC sender");
+    for (const bad of [
+      null,
+      { ...payload, sessionId: "" },
+      { ...payload, segmentIndex: -1 },
+      { ...payload, segmentIndex: 1.5 },
+      { ...payload, segmentIndex: 100_000 },
+      { ...payload, clip: { ...clip, pcmData: [0, 0.5] } },
+      { ...payload, clip: { ...clip, sampleRate: -1 } },
+      { ...payload, extra: true },
+    ]) {
+      await handler?.({ sender: recorderSender }, bad);
+    }
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks the speech segment summary on a recorder submission", async () => {
+    const handler = invokeHandlers.get(IpcChannel.SubmitAudioClip);
+    const submit = vi.mocked(dictation.submitAudioClip);
+    submit.mockClear();
+    const clip = { pcmData: Float32Array.of(0, 0.5), sampleRate: 16_000, durationSeconds: 0.000125, rmsFrames: [0.25] };
+    await handler?.({ sender: recorderSender }, { sessionId: "session-1", clip, speechSegments: { count: 2, tailClip: clip, tailQuiet: true } });
+    expect(submit).toHaveBeenCalledTimes(1);
+    for (const speechSegments of [
+      { count: 0, tailClip: clip, tailQuiet: false },
+      { count: 2, tailQuiet: false },
+      { count: "2", tailClip: clip, tailQuiet: false },
+      { count: 2, tailClip: { ...clip, pcmData: [0] }, tailQuiet: false },
+      { count: 2, tailClip: clip },
+      { count: 2, tailClip: clip, tailQuiet: "yes" },
+      { count: 2, tailClip: clip, tailQuiet: false, extra: 1 },
+    ]) {
+      await handler?.({ sender: recorderSender }, { sessionId: "session-1", clip, speechSegments });
+    }
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
