@@ -10,51 +10,9 @@ import {
 } from "react";
 import type { DictationEntry, DictationState, Settings, UpdateNotificationPayload } from "@shared/types";
 import type { RecoveryEntryView, RecoveryStorageUsage } from "@shared/recovery";
-import { useLocalDay } from "@renderer/hooks/useLocalDay";
 import { buildResetSettingsPatch } from "@renderer/lib/settingsReset";
-import {
-  computeEntryFacts,
-  countWords,
-  createHistoryHaystack,
-  deriveStats,
-  deriveWeeklyActivity,
-  formatEnUs,
-  formatHistoryTime,
-  mapDictionaryItems,
-  type DictionaryItemView,
-  type StatsView,
-  type WeeklyActivityView,
-} from "@renderer/lib/historyDerivations";
 
 export type ThemeId = "aurora";
-
-export interface HistoryItemView {
-  id: string;
-  group: string;
-  time: string;
-  text: string;
-  duration: string;
-  wordCount: number;
-  app: string;
-  traceId: string | null;
-  injectionStatus: DictationEntry["injectionStatus"];
-  language: string | null;
-  detectedLanguage: string | null;
-}
-
-export interface WordHistoryView {
-  id: string;
-  text: string;
-  timestamp: string;
-  duration: string;
-  app: string;
-}
-
-export interface UserDictionaryView {
-  word: string;
-  replacement: string;
-  category: "technical" | "brand" | "correction";
-}
 
 export interface SnippetView {
   trigger: string;
@@ -104,12 +62,6 @@ interface VaaniUiContextValue {
   resetSettings: () => Promise<void>;
   historyLoading: boolean;
   historyEntries: DictationEntry[];
-  historyItems: HistoryItemView[];
-  wordHistory: WordHistoryView[];
-  stats: StatsView;
-  weeklyActivity: WeeklyActivityView[];
-  dictionaryItems: DictionaryItemView[];
-  userDictionary: UserDictionaryView[];
   snippets: SnippetView[];
   reloadHistory: () => Promise<void>;
   updateHistoryEntry: (id: string, cleanedText: string) => Promise<void>;
@@ -300,21 +252,6 @@ export function VaaniUiProvider({
     await updateSettings({ snippets: next });
   }, [settings.snippets, updateSettings]);
 
-  const localDay = useLocalDay();
-  const historyItems = useMemo(() => mapHistoryItems(history.entries), [history.entries, localDay]);
-  const wordHistory = useMemo(() => mapWordHistory(history.entries), [history.entries]);
-  const entryFacts = useMemo(() => computeEntryFacts(history.entries), [history.entries]);
-  const historyHaystack = useMemo(() => createHistoryHaystack(history.entries), [history.entries]);
-  const stats = useMemo(() => deriveStats(entryFacts), [entryFacts]);
-  const weeklyActivity = useMemo(() => deriveWeeklyActivity(entryFacts), [entryFacts]);
-  const dictionaryItems = useMemo(
-    () => mapDictionaryItems(settings.customCorrections ?? [], historyHaystack),
-    [historyHaystack, settings.customCorrections]
-  );
-  const userDictionary = useMemo(
-    () => mapUserDictionary(settings.customCorrections ?? []),
-    [settings.customCorrections]
-  );
   const snippets = useMemo(
     () => mapSnippets(settings.snippets ?? []),
     [settings.snippets]
@@ -332,12 +269,6 @@ export function VaaniUiProvider({
     resetSettings,
     historyLoading: history.loading,
     historyEntries: history.entries,
-    historyItems,
-    wordHistory,
-    stats,
-    weeklyActivity,
-    dictionaryItems,
-    userDictionary,
     snippets,
     reloadHistory: history.reload,
     updateHistoryEntry: history.updateEntry,
@@ -372,9 +303,7 @@ export function VaaniUiProvider({
     checkForUpdates,
     copyHistoryEntry,
     dictation,
-    dictionaryItems,
     history,
-    historyItems,
     removeDictionaryWord,
     removeSnippet,
     resetSettings,
@@ -387,11 +316,7 @@ export function VaaniUiProvider({
     updateSettings,
     settingsSaveError,
     dismissSettingsSaveError,
-    updateStatus,
-    userDictionary,
-    weeklyActivity,
-    wordHistory,
-    stats
+    updateStatus
   ]);
 
   return <VaaniUiContext.Provider value={value}>{children}</VaaniUiContext.Provider>;
@@ -420,110 +345,4 @@ function mapSnippets(snippets: Array<{ trigger: string; content: string }>): Sni
     trigger: trigger.trim(),
     content: content.trim()
   }));
-}
-
-export function mapHistoryItems(entries: DictationEntry[], now = new Date()): HistoryItemView[] {
-  return [...entries]
-    .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))
-    .map((entry) => ({
-      id: entry.id,
-      group: groupForTimestamp(entry.timestamp, now),
-      time: formatHistoryTime(entry.timestamp, now),
-      text: entry.cleanedText,
-      duration: formatShortDuration(entry.durationSeconds),
-      wordCount: countWords(entry.cleanedText),
-      app: normalizeAppName(entry.appName),
-      traceId: entry.traceId ?? null,
-      injectionStatus: entry.injectionStatus,
-      language: entry.language ?? null,
-      detectedLanguage: entry.detectedLanguage ?? null,
-    }));
-}
-
-function mapWordHistory(entries: DictationEntry[]): WordHistoryView[] {
-  return [...entries]
-    .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))
-    .map((entry) => ({
-      id: entry.id,
-      text: entry.cleanedText,
-      timestamp: formatTerminalTimestamp(entry.timestamp),
-      duration: formatLongDuration(entry.durationSeconds),
-      app: normalizeTerminalApp(entry.appName)
-    }));
-}
-
-function mapUserDictionary(corrections: Array<{ spoken: string; written: string }>): UserDictionaryView[] {
-  return corrections.map(({ spoken, written }) => ({
-    word: spoken,
-    replacement: written,
-    category: "correction" as const
-  }));
-}
-
-function formatShortDuration(durationSeconds: number): string {
-  const totalSeconds = Math.max(0, Math.round(durationSeconds));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
-
-function formatLongDuration(durationSeconds: number): string {
-  const totalSeconds = Math.max(0, Math.round(durationSeconds));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
-}
-
-const TERMINAL_CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false };
-const TERMINAL_SHORT_CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hour12: false };
-const TERMINAL_DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
-
-export function formatTerminalTimestamp(timestamp: string): string {
-  const date = new Date(timestamp);
-  const now = new Date();
-  if (isSameDay(date, now)) {
-    return formatEnUs(date, TERMINAL_CLOCK);
-  }
-
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (isSameDay(date, yesterday)) {
-    return `YESTERDAY_${formatEnUs(date, TERMINAL_SHORT_CLOCK)}`;
-  }
-
-  return formatEnUs(date, TERMINAL_DAY).toUpperCase();
-}
-
-function groupForTimestamp(timestamp: string, now = new Date()): string {
-  const date = new Date(timestamp);
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (isSameDay(date, now)) {
-    return "Today";
-  }
-  if (isSameDay(date, yesterday)) {
-    return "Yesterday";
-  }
-
-  const startOfWeek = startOfDay(new Date(now));
-  startOfWeek.setDate(now.getDate() - 6);
-  return date >= startOfWeek ? "This Week" : "Earlier";
-}
-
-function normalizeAppName(appName: string | null): string {
-  return appName?.trim() || "Unknown";
-}
-
-function normalizeTerminalApp(appName: string | null): string {
-  return normalizeAppName(appName).replace(/\s+/g, "_").toUpperCase();
-}
-
-function isSameDay(left: Date, right: Date): boolean {
-  return left.getFullYear() === right.getFullYear()
-    && left.getMonth() === right.getMonth()
-    && left.getDate() === right.getDate();
-}
-
-function startOfDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }

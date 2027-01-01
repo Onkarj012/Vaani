@@ -16,7 +16,6 @@ vi.mock("@renderer/lib/proofMarks", async (importOriginal) => {
 import { buildProof, summarizeProof } from "@renderer/lib/proofMarks";
 import { createRowSummaries, historyTimeLabel, proofSummaryText, rowRange, rowTop } from "@renderer/lib/listRows";
 import { formatHistoryTime } from "@renderer/lib/historyDerivations";
-import { formatTerminalTimestamp } from "@renderer/context/vaani-ui";
 
 const options = {
   fillers: ["uh", "um", "like", "you know", "actually"],
@@ -132,23 +131,13 @@ describe("time labels", () => {
     const sameYear = date.getFullYear() === at.getFullYear();
     return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })}, ${time}`;
   };
-  const oldTerminal = (timestamp: string, at: Date) => {
-    const date = new Date(timestamp);
-    const same = (a: Date, b: Date) =>
-      a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-    if (same(date, at)) return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-    const yesterday = new Date(at);
-    yesterday.setDate(at.getDate() - 1);
-    if (same(date, yesterday)) return `YESTERDAY_${date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
-    return date.toLocaleDateString("en-US", { month: "short", day: "numeric" }).toUpperCase();
-  };
 
   it("are identical to the old labels and skip toLocale calls", () => {
     vi.useFakeTimers({ now, toFake: ["Date"] });
-    const expected = stamps.map((t) => [oldHistoryTimeLabel(t, now), oldFormatHistoryTime(t, now), oldTerminal(t, now)]);
+    const expected = stamps.map((t) => [oldHistoryTimeLabel(t, now), oldFormatHistoryTime(t, now)]);
     const time = vi.spyOn(Date.prototype, "toLocaleTimeString");
     const date = vi.spyOn(Date.prototype, "toLocaleDateString");
-    const actual = stamps.map((t) => [historyTimeLabel(t, now), formatHistoryTime(t, now), formatTerminalTimestamp(t)]);
+    const actual = stamps.map((t) => [historyTimeLabel(t, now), formatHistoryTime(t, now)]);
     vi.useRealTimers();
     expect(actual).toEqual(expected);
     expect(time).not.toHaveBeenCalled();

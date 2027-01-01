@@ -1,33 +1,19 @@
 import type { DictationEntry } from "@shared/types";
 
-export interface DictionaryItemView {
-  id: number;
-  word: string;
-  pronunciation: string | null;
-  category: "Technical" | "Brand" | "Correction";
-  replacement: string | null;
-  usageCount: number;
-}
-
-export interface StatsView {
-  wordsToday: number;
-  sessionsToday: number;
-  streak: number;
-  accuracy: number;
-  totalWords: number;
-  totalSessions: number;
-}
-
-export interface WeeklyActivityView {
-  day: string;
-  words: number;
-}
-
 export interface EntryFacts {
   wordCount: number;
   localDayIso: string;
   injected: boolean;
   timestamp: number;
+}
+
+export interface RecentHistoryItem {
+  id: string;
+  entry: DictationEntry;
+  time: string;
+  text: string;
+  wordCount: number;
+  app: string;
 }
 
 export function countWords(text: string): number {
@@ -47,63 +33,26 @@ export function computeEntryFacts(entries: DictationEntry[]): EntryFacts[] {
   });
 }
 
-export function createHistoryHaystack(entries: DictationEntry[]): string {
-  return entries.map((entry) => entry.cleanedText.toLowerCase()).join(" ");
-}
-
-export function mapDictionaryItems(
-  corrections: Array<{ spoken: string; written: string }>,
-  haystack: string
-): DictionaryItemView[] {
-  return corrections.map(({ spoken, written }, index) => {
-    const normalized = spoken.trim();
-    const escaped = escapeRegExp(normalized.toLowerCase());
-    const usageCount = normalized ? (haystack.match(new RegExp(`\\b${escaped}\\b`, "g"))?.length ?? 0) : 0;
-    return {
-      id: index + 1,
-      word: normalized,
-      pronunciation: null,
-      category: "Correction" as const,
-      replacement: written.trim(),
-      usageCount
-    };
-  });
-}
-
-export function deriveStats(facts: EntryFacts[], now = new Date()): StatsView {
-  const todayIso = startOfDay(now).toISOString();
-  const totalWords = facts.reduce((sum, fact) => sum + fact.wordCount, 0);
-  const todayFacts = facts.filter((fact) => fact.localDayIso === todayIso);
-  const successfulInjections = facts.filter((fact) => fact.injected).length;
-  const accuracy = facts.length > 0 ? Math.round((successfulInjections / facts.length) * 100) : 0;
-
-  return {
-    wordsToday: todayFacts.reduce((sum, fact) => sum + fact.wordCount, 0),
-    sessionsToday: todayFacts.length,
-    streak: deriveStreak(facts, now),
-    accuracy,
-    totalWords,
-    totalSessions: facts.length
-  };
-}
-
-export function deriveWeeklyActivity(facts: EntryFacts[], now = new Date()): WeeklyActivityView[] {
-  const end = startOfDay(now);
-  const days = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(end);
-    date.setDate(end.getDate() - (6 - index));
-    return date;
-  });
-
-  return days.map((date) => {
-    const dayIso = startOfDay(date).toISOString();
-    return {
-      day: date.toLocaleDateString("en-US", { weekday: "short" }),
-      words: facts
-        .filter((fact) => fact.localDayIso === dayIso)
-        .reduce((sum, fact) => sum + fact.wordCount, 0)
-    };
-  });
+// Selects the newest rows with the same Date.parse sort order as full history,
+// then formats only that slice so older entries are not formatted.
+export function deriveRecentHistoryItems(
+  entries: DictationEntry[],
+  limit = 4,
+  now = new Date()
+): RecentHistoryItem[] {
+  if (limit <= 0 || entries.length === 0) return [];
+  return entries
+    .map((entry) => ({ entry, timestampMs: Date.parse(entry.timestamp) }))
+    .sort((left, right) => right.timestampMs - left.timestampMs)
+    .slice(0, limit)
+    .map(({ entry }) => ({
+      id: entry.id,
+      entry,
+      time: formatHistoryTime(entry.timestamp, now),
+      text: entry.cleanedText,
+      wordCount: countWords(entry.cleanedText),
+      app: entry.appName?.trim() || "Unknown",
+    }));
 }
 
 export function deriveStreak(facts: EntryFacts[], now = new Date()): number {
@@ -183,8 +132,4 @@ export function msUntilNextLocalDay(now = new Date()): number {
 
 function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

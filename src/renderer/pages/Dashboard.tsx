@@ -14,8 +14,9 @@ import VaaniMark from "@renderer/components/ui/VaaniMark";
 import { useSettingsPanel } from "@renderer/context/settings-panel";
 import { useVaaniUi } from "@renderer/context/vaani-ui";
 import { useDictateTip } from "@renderer/hooks/useDictateTip";
+import { useLocalDay } from "@renderer/hooks/useLocalDay";
 import { deriveHomeStats } from "@renderer/lib/homeStats";
-import { countWords } from "@renderer/lib/historyDerivations";
+import { countWords, deriveRecentHistoryItems } from "@renderer/lib/historyDerivations";
 import { buildProof, summarizeProof } from "@renderer/lib/proofMarks";
 import { proofSummaryText } from "@renderer/lib/listRows";
 
@@ -59,7 +60,6 @@ function Sparkline({ values }: { values: number[] }) {
 export default function Dashboard() {
   const {
     historyEntries,
-    historyItems,
     copyHistoryEntry,
     deleteHistoryEntry,
     settings,
@@ -74,17 +74,30 @@ export default function Dashboard() {
     keyof PermissionStatus | null
   >(null);
   const tip = useDictateTip(historyEntries.length);
+  const localDay = useLocalDay();
+  const recentBase = useMemo(
+    () => deriveRecentHistoryItems(historyEntries, 4),
+    [historyEntries, localDay],
+  );
   const recentItems = useMemo(() => {
     const options = {
       fillers: [...settings.fillerWords, ...settings.extraFillerWords],
       corrections: settings.customCorrections,
     };
-    return historyItems.slice(0, 4).map((item) => {
-      const entry = historyEntries.find((candidate) => candidate.id === item.id);
-      const changes = entry ? proofSummaryText(summarizeProof(buildProof(entry.rawText, entry.cleanedText, options))) : "";
-      return { ...item, changes };
+    return recentBase.map((item) => {
+      const changes = proofSummaryText(
+        summarizeProof(buildProof(item.entry.rawText, item.entry.cleanedText, options)),
+      );
+      return {
+        id: item.id,
+        text: item.text,
+        time: item.time,
+        app: item.app,
+        wordCount: item.wordCount,
+        changes,
+      };
     });
-  }, [historyItems, historyEntries, settings.fillerWords, settings.extraFillerWords, settings.customCorrections]);
+  }, [recentBase, settings.fillerWords, settings.extraFillerWords, settings.customCorrections]);
   const now = new Date();
   const stats = useMemo(
     () => deriveHomeStats(historyEntries, now),

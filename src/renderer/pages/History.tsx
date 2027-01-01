@@ -46,7 +46,7 @@ export default function History() {
     deleteHistoryEntry,
     copyHistoryEntry,
   } = useVaaniUi();
-  // Re-renders at local midnight so a row's "11:41 PM" becomes "Yesterday, 11:41 PM".
+  // Redraws at midnight, so "Yesterday" labels stay right.
   useLocalDay();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q") ?? "";

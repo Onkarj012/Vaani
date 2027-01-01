@@ -4,6 +4,7 @@ import { Card } from "@renderer/components/ui/card";
 import { Segmented } from "@renderer/components/ui/Segmented";
 import AppIcon from "@renderer/components/ui/AppIcon";
 import { useVaaniUi } from "@renderer/context/vaani-ui";
+import { useLocalDay } from "@renderer/hooks/useLocalDay";
 import { countWords } from "@renderer/lib/historyDerivations";
 import {
   deriveAppUsage,
@@ -71,6 +72,8 @@ function filterRange(
 // Shows range totals, app use, peak hours, and daily activity.
 export default function Insights() {
   const { historyEntries } = useVaaniUi();
+  // Redraws at midnight, so the streak counts from the new day.
+  useLocalDay();
   const [range, setRange] = useState<Range>(30);
   const now = new Date();
   const entries = useMemo(
