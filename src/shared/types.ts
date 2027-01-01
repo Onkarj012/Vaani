@@ -558,7 +558,7 @@ export interface RecorderSubmission {
   captureSettings?: CaptureTrackSettings;
   /**
    * Set only when the recorder cut and sent speech segments: how many, and the audio after the last cut.
-   * tailQuiet: nothing after the last cut reached the recorder's pause level.
+   * tailQuiet: almost nothing after the last cut reached the recorder's pause level.
    */
   speechSegments?: { count: number; tailClip: AudioClip; tailQuiet: boolean };
 }

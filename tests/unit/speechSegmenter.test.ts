@@ -68,6 +68,21 @@ describe("SpeechSegmenter", () => {
     expect(run(recording([[24, "speech"], [0.9, "pause"], [1, "speech"]])).quiet).toBe(false);
   });
 
+  it("marks the tail quiet when a long closing pause holds only a click or a short noise", () => {
+    const talk = sentences(21, 4.5, 0.8);
+    for (const noiseSeconds of [0.02, 0.5]) {
+      expect(run(recording([...talk, [1, "pause"], [noiseSeconds, "speech"], [8, "pause"]])).quiet).toBe(true);
+    }
+    expect(run(recording([...talk, [1, "pause"], [1.5, "speech"], [6, "pause"]])).quiet).toBe(false);
+  });
+
+  it.each([0.001, 0.008, 0.02])("keeps a long closing pause quiet over steady background noise (%s)", (noise) => {
+    const talk = sentences(21, 4.5, 0.8);
+    const finished = run(recording([...talk, [1, "pause"], [0.02, "speech"], [14, "pause"]], noise));
+    expect(finished.count).toBe(1);
+    expect(finished.quiet).toBe(true);
+  });
+
   it("does not cut a recording shorter than the first cut", () => {
     const { segments, tail, count } = run(recording(sentences(15, 4.5, 0.8)));
     expect(segments).toEqual([]);
