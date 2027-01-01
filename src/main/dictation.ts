@@ -835,6 +835,7 @@ export class DictationService {
   }
 
   reportHotkeyUnavailable(message: string): void {
+    this.speechSegments?.cancel("hotkey-unavailable");
     // Cancel queued starts and active capture before clearing the session.
     if (this.activeSessionId && this.isLiveSession()) this.recorder?.abortRecording?.(this.activeSessionId);
     this.clearTimers();
@@ -1691,6 +1692,7 @@ export class DictationService {
 
   private failSession(sessionId: string, message: string, reason: DictationRejectionReason = "transcription_error", providerAttempts: ProviderAttemptTrace[] = [], signal?: AbortSignal, errorClass?: RecoveryErrorClass, tracePatch: Partial<DictationTrace> = {}): void {
     if (!this.isCurrentSession(sessionId)) return;
+    this.speechSegments?.cancel("session-failed");
     // Release the mic, including a start that is still opening.
     if (this.isCaptureStage()) this.recorder?.abortRecording?.(sessionId);
     void this.transitionRecovery(sessionId, "recoverable", { error: { class: errorClass ?? recoveryErrorClass(reason), detail: message }, providerAttempts: providerAttempts.map(mapProviderAttempt), signal });

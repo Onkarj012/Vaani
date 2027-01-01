@@ -1,9 +1,11 @@
 import type { AudioClip, TranscriptionResult } from "@shared/types";
 
-// Segments still running at release may make the user wait at most this long: an estimate of how long the
-// whole recording would take, from the slowest audio-seconds rate this dictation's requests have shown.
+// Wait limit after release: about twice the time the missing audio should take at the slowest rate a finished part
+// has shown, and never more than the whole recording should take.
 const WAIT_BASE_MS = 1_500;
 const WAIT_MIN_MS_PER_AUDIO_SECOND = 20;
+// Used when no part has finished. Matches the upload time the Groq request timeout allows.
+const WAIT_MAX_MS_PER_AUDIO_SECOND = 200;
 
 // Each part is resampled on its own, so the parts may differ from the whole by a few samples.
 const COVERAGE_TOLERANCE_SECONDS = 0.05;
@@ -93,10 +95,11 @@ export class SpeechSegmentQueue {
       this.cancel(this.failure);
       return { fallback: this.failure };
     }
-    const budgetMs = this.waitBudgetMs(whole.durationSeconds);
     const replaced = tailQuiet ? this.runs.at(-1) : undefined;
     replaced?.replaced.abort("replaced");
     const last = createRun(replaced ? endOfClip(whole, replaced.durationSeconds + tailClip.durationSeconds) : tailClip);
+    const unfinished = this.runs.filter((run) => run !== replaced && run.finishedAt === null);
+    const budgetMs = this.waitBudgetMs(unfinished.reduce((sum, run) => sum + run.durationSeconds, last.durationSeconds), whole.durationSeconds);
     last.done = this.runPart(last);
     const parts = [...this.runs.filter((run) => run !== replaced), last];
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -106,7 +109,7 @@ export class SpeechSegmentQueue {
       new Promise<boolean>((done) => { timer = setTimeout(() => done(true), budgetMs); }),
     ]);
     clearTimeout(timer);
-    if (timedOut) this.fail(`segments were still running after ${Math.round(budgetMs)} ms, the expected time for the whole recording`);
+    if (timedOut) this.fail(`segments were still running after ${Math.round(budgetMs)} ms`);
     if (this.failure) {
       this.cancel(this.failure);
       return { fallback: this.failure };
@@ -139,15 +142,10 @@ export class SpeechSegmentQueue {
     this.reportFailed();
   }
 
-  private waitBudgetMs(recordingSeconds: number): number {
-    const now = this.now();
-    let rate = WAIT_MIN_MS_PER_AUDIO_SECOND;
-    for (const run of this.runs) {
-      if (run.startedAt === null) continue;
-      // A running segment's age so far is a lower bound on its rate.
-      rate = Math.max(rate, ((run.finishedAt ?? now) - run.startedAt) / Math.max(1, run.durationSeconds));
-    }
-    return WAIT_BASE_MS + rate * recordingSeconds;
+  private waitBudgetMs(missingSeconds: number, recordingSeconds: number): number {
+    const rates = this.runs.flatMap((run) => run.startedAt !== null && run.finishedAt !== null && run.result ? [(run.finishedAt - run.startedAt) / Math.max(1, run.durationSeconds)] : []);
+    const rate = rates.length === 0 ? WAIT_MAX_MS_PER_AUDIO_SECOND : Math.min(WAIT_MAX_MS_PER_AUDIO_SECOND, Math.max(WAIT_MIN_MS_PER_AUDIO_SECOND, ...rates));
+    return WAIT_BASE_MS + rate * Math.min(2 * missingSeconds, recordingSeconds);
   }
 }
 

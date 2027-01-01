@@ -4,6 +4,7 @@ import { pcmToAudioClip } from "@shared/pcmUtils";
 import type { AudioClip, InjectionResult, Settings, TranscriptionResult } from "@shared/types";
 import type { InjectionOptions, InjectionTarget } from "@main/injection";
 import type { TranscribeOptions } from "@main/transcription";
+import { SpeechSegmentQueue } from "@main/dictation/speechSegments";
 import { nativeBridge } from "@main/nativeBridge";
 import { DictationService } from "./dictation.fixture";
 
@@ -336,6 +337,45 @@ describe("transcribe while speaking", () => {
       expect(transcribe.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
       expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([first, tail, whole]);
       expect(finalText(service)).toBe("The whole recording.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops segment requests as soon as the recording fails", async () => {
+    const { service, transcribe, replies, start } = createService();
+    const [first, second] = [speech(22), speech(21)];
+    replies.set(first, new Promise<Reply>(() => undefined));
+    const sessionId = start();
+    service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
+    service.submitSpeechSegment({ sessionId, segmentIndex: 1, clip: second });
+    await flush();
+    service.handleRecorderFailure({ sessionId, message: "The microphone was unplugged." });
+    expect(transcribe.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    await flush();
+    expect(transcribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SpeechSegmentQueue wait limit", () => {
+  it("is set by the audio still missing, not by how long one part has been stuck", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const parts = Array.from({ length: 14 }, () => speech(20));
+      const tail = speech(20);
+      const stuck = parts.at(-1)!;
+      const queue = new SpeechSegmentQueue((clip) => new Promise((done) => {
+        if (clip !== stuck) setTimeout(() => done({ rawText: "words", formattedText: "", language: "en" }), 600);
+      }), undefined);
+      parts.forEach((clip, index) => queue.add(index, clip));
+      // The last part has been stuck for 20 s when the key is released.
+      await vi.advanceTimersByTimeAsync(13 * 600 + 20_000);
+      const releasedAt = Date.now();
+      const settled = queue.settle(parts.length, { ...tail, durationSeconds: 300 }, tail, false).then((outcome) => ({ outcome, waitedMs: Date.now() - releasedAt }));
+      await vi.advanceTimersByTimeAsync(400_000);
+      const { outcome, waitedMs } = await settled;
+      expect(outcome).toHaveProperty("fallback");
+      expect(waitedMs).toBeLessThan(5_000);
     } finally {
       vi.useRealTimers();
     }
