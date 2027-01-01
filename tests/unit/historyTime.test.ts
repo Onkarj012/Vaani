@@ -119,16 +119,16 @@ describe("deriveRecentHistoryItems", () => {
       }),
     );
 
-    const timeSpy = vi.spyOn(Date.prototype, "toLocaleTimeString");
-    const dateSpy = vi.spyOn(Date.prototype, "toLocaleDateString");
+    // Every label reads Intl.DateTimeFormat.format once: a clock for each row, plus a date for rows from other days.
+    const formatter: { format: unknown } = Intl.DateTimeFormat.prototype;
+    const formatSpy = vi.spyOn(formatter, "format", "get");
     try {
       const items = deriveRecentHistoryItems(entries, 4, now);
       expect(items).toHaveLength(4);
-      expect(timeSpy).toHaveBeenCalledTimes(4);
-      expect(dateSpy.mock.calls.length).toBeLessThanOrEqual(4);
+      expect(formatSpy.mock.calls.length).toBeGreaterThanOrEqual(4);
+      expect(formatSpy.mock.calls.length).toBeLessThanOrEqual(8);
     } finally {
-      timeSpy.mockRestore();
-      dateSpy.mockRestore();
+      formatSpy.mockRestore();
     }
   });
 });

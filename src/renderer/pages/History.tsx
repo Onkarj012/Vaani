@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import {
   Bug,
@@ -24,12 +25,17 @@ import {
   summarizeProof,
   type ProofToken,
 } from "@renderer/lib/proofMarks";
-import { historyTimeLabel, proofSummaryText } from "@renderer/lib/listRows";
+import { createRowSummaries, historyTimeLabel, rowRange, rowTop, type RowHeights } from "@renderer/lib/listRows";
 import SearchField from "@renderer/components/ui/SearchField";
 import { cn } from "@renderer/lib/utils";
 
 type HistoryFilter = "all" | "inserted" | "saved";
 type DetailTab = "proof" | "cleaned" | "raw";
+
+// Rows rendered past each edge of the visible part of the list.
+const OVERSCAN = 8;
+// Closed row height until the first row is measured.
+const ROW_ESTIMATE = 63;
 
 // Renders the expandable history list and its selected dictation details.
 export default function History() {
@@ -54,6 +60,10 @@ export default function History() {
     Record<string, DictationTrace | null | "loading">
   >({});
   const processedEditId = useRef<string | null>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  // Only the rows near the visible part of the list are in the page; the rest are spacer height.
+  const [rows, setRows] = useState({ row: ROW_ESTIMATE, open: ROW_ESTIMATE, start: 0, end: 30 });
+  const [focusedId, setFocusedId] = useState<string | null>(null);
 
   const entries = useMemo(
     () =>
@@ -73,29 +83,72 @@ export default function History() {
       settings.customCorrections,
     ],
   );
-  // Proof summaries are costly, so they are worked out once per history or settings change, not on every keystroke.
-  const lineSummaries = useMemo(
+  // Change notes are a word diff each, so only rendered rows work one out, and it is kept across history reloads.
+  const summaryFor = useMemo(() => createRowSummaries(options), [options]);
+  const visibleEntries = useMemo(
     () =>
-      new Map(
-        entries.map((entry) => [
-          entry.id,
-          proofSummaryText(summarizeProof(buildProof(entry.rawText, entry.cleanedText, options))),
-        ]),
-      ),
-    [entries, options],
+      entries.filter((entry) => {
+        const filterMatches =
+          filter === "all" ||
+          (filter === "inserted" ? entry.injectionStatus === "injected" : entry.injectionStatus === "saved");
+        return (
+          filterMatches &&
+          (!query.trim() ||
+            `${entry.cleanedText} ${entry.formattedText} ${entry.rawText} ${entry.appName ?? ""}`
+              .toLocaleLowerCase()
+              .includes(query.trim().toLocaleLowerCase()))
+        );
+      }),
+    [entries, filter, query],
   );
-  const visibleEntries = entries.filter((entry) => {
-    const filterMatches =
-      filter === "all" ||
-      (filter === "inserted" ? entry.injectionStatus === "injected" : entry.injectionStatus === "saved");
-    return (
-      filterMatches &&
-      (!query.trim() ||
-        `${entry.cleanedText} ${entry.formattedText} ${entry.rawText} ${entry.appName ?? ""}`
-          .toLocaleLowerCase()
-          .includes(query.trim().toLocaleLowerCase()))
+  const openIndex = visibleEntries.findIndex((entry) => entry.id === openId);
+  const focusedIndex = visibleEntries.findIndex((entry) => entry.id === focusedId);
+  const heights: RowHeights = { row: rows.row, open: rows.open, openIndex };
+  // Rows the keyboard can reach next stay in the page: the first and last, where focus enters the list, and the focused row's neighbours.
+  const keep = [openIndex, 0, visibleEntries.length - 1, ...(focusedIndex < 0 ? [] : [focusedIndex - 1, focusedIndex, focusedIndex + 1])];
+
+  // Measures rows and works out which ones the scroll position needs. Kept in a ref so the
+  // scroll and resize listeners always see the current list.
+  const syncRows = useRef<(urgent: boolean) => void>(() => undefined);
+  syncRows.current = (urgent) => {
+    const list = rowsRef.current;
+    if (!list) return;
+    const closed = list.querySelector<HTMLElement>("article[data-row]:not([data-open])");
+    const open = list.querySelector<HTMLElement>("article[data-open]");
+    const row = closed ? closed.getBoundingClientRect().height : rows.row;
+    const openHeight = open ? open.getBoundingClientRect().height : row;
+    const view = visibleBand(list);
+    const range = rowRange(
+      visibleEntries.length,
+      { row, open: openHeight, openIndex },
+      view.top,
+      view.height,
+      OVERSCAN,
     );
-  });
+    const next = { row, open: openHeight, ...range };
+    if (Object.entries(next).every(([key, value]) => rows[key as keyof typeof rows] === value)) return;
+    // A scroll paints right after this handler, so render the new rows before it to avoid a blank frame.
+    if (urgent) flushSync(() => setRows(next));
+    else setRows(next);
+  };
+  useLayoutEffect(() => syncRows.current(false));
+  const hasRows = visibleEntries.length > 0;
+  useEffect(() => {
+    if (!hasRows) return;
+    const onScroll = () => syncRows.current(true);
+    const onResize = () => syncRows.current(false);
+    const observer = new ResizeObserver(onResize);
+    if (rowsRef.current) observer.observe(rowsRef.current);
+    // Capture sees a scroll on any ancestor, whichever one scrolls the list.
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    window.addEventListener("resize", onResize);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("scroll", onScroll, { capture: true });
+      window.removeEventListener("resize", onResize);
+    };
+  }, [hasRows]);
+
   const selected = visibleEntries.find((entry) => entry.id === openId) ?? null;
 
   useEffect(() => {
@@ -184,10 +237,11 @@ export default function History() {
     const report = await window.vaani.exportBugReport(entry.id);
     await window.vaani.copyText(JSON.stringify(report, null, 2));
   };
-  const proof = selected
-    ? buildProof(selected.rawText, selected.cleanedText, options)
-    : [];
-  const summary = summarizeProof(proof);
+  const proof = useMemo(
+    () => (selected ? buildProof(selected.rawText, selected.cleanedText, options) : []),
+    [selected?.rawText, selected?.cleanedText, options],
+  );
+  const summary = useMemo(() => summarizeProof(proof), [proof]);
   const trace = selected?.traceId ? traces[selected.traceId] : undefined;
 
   return (
@@ -219,6 +273,12 @@ export default function History() {
       <section
         aria-label="Dictations"
         className="min-h-0 flex-1 overflow-y-auto rounded-card border border-line bg-card p-1.5"
+        onFocus={(event) =>
+          setFocusedId(event.target.closest<HTMLElement>("article[data-row]")?.dataset.row ?? null)
+        }
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(null);
+        }}
       >
         {visibleEntries.length === 0 ? (
           <p className="px-5 py-12 text-center text-sm text-muted">
@@ -227,14 +287,20 @@ export default function History() {
               : `No dictations yet. ${settings.dictationMode === "toggle" ? "Press" : "Hold"} ${formatHotkeyLabel(settings.primaryHotkey)} anywhere to start.`}
           </p>
         ) : (
-          visibleEntries.map((entry) => {
+          <div ref={rowsRef}>
+          {windowRows(visibleEntries.length, rows, heights, keep).map((item) => {
+            if (item.gap !== undefined)
+              return <div key={item.key} aria-hidden="true" style={{ height: item.gap }} />;
+            const entry = visibleEntries[item.index]!;
             const isOpen = entry.id === openId;
             const app = entry.appName?.trim() || "Unknown app";
             const time = historyTimeLabel(entry.timestamp);
-            const lineSummary = lineSummaries.get(entry.id) ?? "";
+            const lineSummary = summaryFor(entry);
             return (
               <article
                 key={entry.id}
+                data-row={entry.id}
+                data-open={isOpen ? "" : undefined}
                 className={cn("rounded-[18px]", isOpen && "bg-surface")}
               >
                 <button
@@ -257,10 +323,10 @@ export default function History() {
                 >
                   <AppIcon name={app} bundleId={entry.appBundleId} size={30} />
                   <span className="min-w-0">
-                    <span className="block truncate text-[14px] font-medium text-ink">
+                    <span className="block h-[1lh] truncate text-[14px] font-medium text-ink">
                       {entry.cleanedText.split("\n")[0] || "Empty dictation"}
                     </span>
-                    <span className="mt-1 block truncate text-xs text-muted">
+                    <span className="mt-1 block h-[1lh] truncate text-xs text-muted">
                       {app}
                       <span className="hidden @max-[720px]/main:inline">
                         {" "}
@@ -423,11 +489,54 @@ export default function History() {
                 )}
               </article>
             );
-          })
+          })}
+          </div>
         )}
       </section>
     </div>
   );
+}
+
+type WindowItem = { key: string; index: number; gap?: undefined } | { key: string; gap: number };
+
+// The rendered rows in order, with spacers for the rows left out. Rows in `keep` stay
+// rendered off screen, so an edit in progress and keyboard focus survive scrolling.
+function windowRows(
+  count: number,
+  range: { start: number; end: number },
+  heights: RowHeights,
+  keep: number[],
+): WindowItem[] {
+  const indexes = new Set<number>();
+  for (let i = range.start; i < Math.min(range.end, count); i++) indexes.add(i);
+  for (const index of keep) if (index >= 0 && index < count) indexes.add(index);
+  const height = (index: number) => (index === heights.openIndex ? heights.open : heights.row);
+  const items: WindowItem[] = [];
+  let y = 0;
+  for (const index of [...indexes].sort((a, b) => a - b)) {
+    const top = rowTop(index, heights);
+    if (top - y > 0.5) items.push({ key: `gap-${index}`, gap: top - y });
+    items.push({ key: String(index), index });
+    y = top + height(index);
+  }
+  const total = count ? rowTop(count - 1, heights) + height(count - 1) : 0;
+  if (total - y > 0.5) items.push({ key: "gap-end", gap: total - y });
+  return items;
+}
+
+// The part of `element` on screen, as an offset from its top and a height, clipped by the window
+// and by every ancestor that clips its content.
+function visibleBand(element: HTMLElement): { top: number; height: number } {
+  let top = 0;
+  let bottom = window.innerHeight;
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    if (getComputedStyle(node).overflowY === "visible") continue;
+    const rect = node.getBoundingClientRect();
+    top = Math.max(top, rect.top + node.clientTop);
+    bottom = Math.min(bottom, rect.top + node.clientTop + node.clientHeight);
+  }
+  const elementTop = element.getBoundingClientRect().top;
+  return { top: top - elementTop, height: Math.max(0, bottom - top) };
 }
 
 // Renders proof tokens with the prototype's change marks.

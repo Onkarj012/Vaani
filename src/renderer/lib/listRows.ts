@@ -1,16 +1,71 @@
-import type { Snippet } from "@shared/types";
-import type { ProofSummary } from "@renderer/lib/proofMarks";
+import type { DictationEntry, Snippet } from "@shared/types";
+import { buildProof, summarizeProof, type ProofOptions, type ProofSummary } from "@renderer/lib/proofMarks";
+import { formatEnUs } from "@renderer/lib/historyDerivations";
+
+const CLOCK: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
+const MONTH: Intl.DateTimeFormatOptions = { month: "short" };
 
 // Formats a history timestamp for the row's right-hand time label.
 export function historyTimeLabel(timestamp: string, now = new Date()): string {
   const date = new Date(timestamp);
-  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const time = formatEnUs(date, CLOCK);
   const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const daysAgo = Math.round((today.getTime() - day.getTime()) / 86_400_000);
   if (daysAgo === 0) return time;
   if (daysAgo === 1) return `Yesterday, ${time}`;
-  return `${date.getDate()} ${date.toLocaleDateString("en-US", { month: "short" })}, ${time}`;
+  return `${date.getDate()} ${formatEnUs(date, MONTH)}, ${time}`;
+}
+
+// Change note ("2 fillers, 1 fix") for a history row, worked out when a row first asks for it.
+// Keyed by id with the texts, so a history reload reuses notes and an edited entry gets a new one.
+export function createRowSummaries(options: ProofOptions) {
+  const cache = new Map<string, { raw: string; cleaned: string; text: string }>();
+  return (entry: Pick<DictationEntry, "id" | "rawText" | "cleanedText">): string => {
+    const hit = cache.get(entry.id);
+    if (hit && hit.raw === entry.rawText && hit.cleaned === entry.cleanedText) return hit.text;
+    const text = proofSummaryText(summarizeProof(buildProof(entry.rawText, entry.cleanedText, options)));
+    cache.set(entry.id, { raw: entry.rawText, cleaned: entry.cleanedText, text });
+    return text;
+  };
+}
+
+// Row heights for a list where every closed row has one height and the open row has its own.
+export interface RowHeights {
+  row: number;
+  open: number;
+  openIndex: number;
+}
+
+// Offset of a row from the top of the list.
+export function rowTop(index: number, heights: RowHeights): number {
+  const { row, open, openIndex } = heights;
+  return index * row + (openIndex >= 0 && index > openIndex ? open - row : 0);
+}
+
+function rowAt(y: number, count: number, heights: RowHeights): number {
+  const { row, open, openIndex } = heights;
+  const openTop = openIndex * row;
+  const index = openIndex < 0 || y < openTop
+    ? Math.floor(y / row)
+    : y < openTop + open
+      ? openIndex
+      : openIndex + 1 + Math.floor((y - openTop - open) / row);
+  return Math.min(count - 1, Math.max(0, index));
+}
+
+// Rows to render for a viewport, plus `overscan` rows past each edge.
+export function rowRange(
+  count: number,
+  heights: RowHeights,
+  viewTop: number,
+  viewHeight: number,
+  overscan: number,
+): { start: number; end: number } {
+  if (count === 0) return { start: 0, end: 0 };
+  const first = rowAt(viewTop, count, heights);
+  const last = rowAt(viewTop + viewHeight, count, heights);
+  return { start: Math.max(0, first - overscan), end: Math.min(count, last + overscan + 1) };
 }
 
 // Builds the compact change summary shown under a history transcript.

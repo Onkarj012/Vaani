@@ -83,15 +83,30 @@ export function deriveStreak(facts: EntryFacts[], now = new Date()): number {
 export function formatHistoryTime(timestamp: string, now = new Date()): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return "Invalid Date";
-  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/[\u202f\u00a0]/g, " ");
+  const time = formatEnUs(date, CLOCK).replace(/[\u202f\u00a0]/g, " ");
   if (startOfDay(date).getTime() === startOfDay(now).getTime()) return time;
   const sameYear = date.getFullYear() === now.getFullYear();
-  const dateLabel = date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-  });
-  return `${dateLabel}, ${time}`;
+  return `${formatEnUs(date, sameYear ? MONTH_DAY : MONTH_DAY_YEAR)}, ${time}`;
+}
+
+const CLOCK: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
+const MONTH_DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+const MONTH_DAY_YEAR: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
+
+const formatters = new Map<Intl.DateTimeFormatOptions, Intl.DateTimeFormat>();
+
+// Same text as date.toLocaleTimeString/toLocaleDateString("en-US", options), which builds a new
+// formatter on every call. Pass a module constant as options so the cached formatter is reused.
+// A formatter keeps the time zone it was made in, so it runs in UTC on the date's local parts.
+// That way a time zone change needs no reset.
+export function formatEnUs(date: Date, options: Intl.DateTimeFormatOptions): string {
+  if (Number.isNaN(date.getTime())) return "Invalid Date";
+  let formatter = formatters.get(options);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
+    formatters.set(options, formatter);
+  }
+  return formatter.format(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds()));
 }
 
 // Local calendar day, used to rebuild history labels after midnight.

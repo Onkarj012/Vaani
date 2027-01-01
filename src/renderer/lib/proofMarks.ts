@@ -19,7 +19,7 @@ export interface ProofSummary {
   changed: boolean;
 }
 
-interface ProofOptions {
+export interface ProofOptions {
   fillers: readonly string[];
   corrections: readonly Pick<CustomCorrection, "spoken" | "written" | "enabled">[];
 }
@@ -32,6 +32,27 @@ const norm = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""
 const words = (text: string) => text.split(/\s+/).filter(Boolean);
 const phraseKey = (text: string) => words(text).map(norm).filter(Boolean).join(" ");
 
+interface PreparedOptions {
+  fillerPhrases: string[][];
+  corrections: { spoken: string; written: string }[];
+}
+
+// Normalized fillers and dictionary rules, built once per options object instead of once per entry.
+const prepared = new WeakMap<ProofOptions, PreparedOptions>();
+function prepare(options: ProofOptions): PreparedOptions {
+  let result = prepared.get(options);
+  if (!result) {
+    result = {
+      fillerPhrases: options.fillers.map((f) => words(f).map(norm).filter(Boolean)).filter((p) => p.length > 0)
+        .sort((x, y) => y.length - x.length),
+      corrections: options.corrections.filter((c) => c.enabled !== false)
+        .map((c) => ({ spoken: phraseKey(c.spoken), written: phraseKey(c.written) })),
+    };
+    prepared.set(options, result);
+  }
+  return result;
+}
+
 // Diffs the raw transcript against the typed text word by word and labels each change.
 export function buildProof(raw: string, cleaned: string, options: ProofOptions): ProofToken[] {
   const a = words(raw);
@@ -41,10 +62,7 @@ export function buildProof(raw: string, cleaned: string, options: ProofOptions):
   const breaks = typed.map((match, j) => (j > 0 && match[1]!.includes("\n") ? match[1]! : ""));
   if (a.length * b.length > MAX_DIFF_CELLS) return [{ kind: "same", text: cleaned }];
 
-  const fillerPhrases = options.fillers.map((f) => words(f).map(norm).filter(Boolean)).filter((p) => p.length > 0)
-    .sort((x, y) => y.length - x.length);
-  const corrections = options.corrections.filter((c) => c.enabled !== false)
-    .map((c) => ({ spoken: phraseKey(c.spoken), written: phraseKey(c.written) }));
+  const { fillerPhrases, corrections } = prepare(options);
 
   const tokens: ProofToken[] = [];
   let same: string[] = [];
