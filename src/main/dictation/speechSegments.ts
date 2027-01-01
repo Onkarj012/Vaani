@@ -5,10 +5,11 @@ import type { AudioClip, TranscriptionResult } from "@shared/types";
 const WAIT_BASE_MS = 1_500;
 const WAIT_MIN_MS_PER_AUDIO_SECOND = 20;
 
-// A tail is "quiet-tail" when the recorder found nothing in it above its pause level.
-export type SpeechPart = "segment" | "tail" | "quiet-tail";
+// Each part is resampled on its own, so the parts may differ from the whole by a few samples.
+const COVERAGE_TOLERANCE_SECONDS = 0.05;
+
 /** Transcribes one part. Returns null when the part failed or its text must not be used. */
-export type SpeechPartTranscriber = (clip: AudioClip, signal: AbortSignal, part: SpeechPart) => Promise<TranscriptionResult | null>;
+export type SpeechPartTranscriber = (clip: AudioClip, signal: AbortSignal) => Promise<TranscriptionResult | null>;
 export type SpeechSegmentOutcome =
   | { results: TranscriptionResult[]; durationsSeconds: number[] }
   | { fallback: string };
@@ -21,6 +22,12 @@ interface PartRun {
   finishedAt: number | null;
   result: TranscriptionResult | null;
   done: Promise<void>;
+  // Aborted when a longer part that holds this audio replaces it.
+  replaced: AbortController;
+}
+
+function createRun(clip: AudioClip): PartRun {
+  return { clip, durationSeconds: clip.durationSeconds, startedAt: null, finishedAt: null, result: null, done: Promise.resolve(), replaced: new AbortController() };
 }
 
 /**
@@ -32,6 +39,7 @@ export class SpeechSegmentQueue {
   private readonly runs: PartRun[] = [];
   private queue: Promise<void> = Promise.resolve();
   private failure: string | null = null;
+  private language: string | null = null;
   private readonly detach: () => void;
   // Settles on the first failure, so release does not wait for parts whose text will not be used.
   private readonly failed: Promise<void>;
@@ -59,8 +67,8 @@ export class SpeechSegmentQueue {
       this.fail(`segment ${index} arrived when ${this.runs.length} was expected`);
       return;
     }
-    const run: PartRun = { clip, durationSeconds: clip.durationSeconds, startedAt: null, finishedAt: null, result: null, done: Promise.resolve() };
-    this.queue = this.queue.then(() => this.runPart(run, "segment"));
+    const run = createRun(clip);
+    this.queue = this.queue.then(() => this.runPart(run));
     run.done = this.queue;
     this.runs.push(run);
   }
@@ -71,17 +79,26 @@ export class SpeechSegmentQueue {
     this.detach?.();
   }
 
-  /** Waits for the segments and the tail, which starts now, within the wait budget. */
-  async settle(expectedCount: number, recordingSeconds: number, tailClip: AudioClip, tailQuiet: boolean): Promise<SpeechSegmentOutcome> {
+  /**
+   * Waits for the segments and the last part, which starts now, within the wait budget.
+   * A quiet tail is the pause after the last cut. On its own it makes speech models invent words and can hide a soft one,
+   * so it is transcribed again together with the segment before it, cut from the whole recording.
+   */
+  async settle(expectedCount: number, whole: AudioClip, tailClip: AudioClip, tailQuiet: boolean): Promise<SpeechSegmentOutcome> {
     if (expectedCount !== this.runs.length) this.fail(`the recorder cut ${expectedCount} segments and ${this.runs.length} arrived`);
+    const covered = this.runs.reduce((sum, run) => sum + run.durationSeconds, tailClip.durationSeconds);
+    if (Math.abs(covered - whole.durationSeconds) > COVERAGE_TOLERANCE_SECONDS) this.fail(`the parts cover ${covered.toFixed(2)} s of a ${whole.durationSeconds.toFixed(2)} s recording`);
+    if (tailQuiet && this.runs.length === 1) this.fail("the only segment is followed by a quiet tail, so the last part would be the whole recording");
     if (this.failure) {
       this.cancel(this.failure);
       return { fallback: this.failure };
     }
-    const budgetMs = this.waitBudgetMs(recordingSeconds);
-    const tail: PartRun = { clip: tailClip, durationSeconds: tailClip.durationSeconds, startedAt: null, finishedAt: null, result: null, done: Promise.resolve() };
-    tail.done = this.runPart(tail, tailQuiet ? "quiet-tail" : "tail");
-    const parts = [...this.runs, tail];
+    const budgetMs = this.waitBudgetMs(whole.durationSeconds);
+    const replaced = tailQuiet ? this.runs.at(-1) : undefined;
+    replaced?.replaced.abort("replaced");
+    const last = createRun(replaced ? endOfClip(whole, replaced.durationSeconds + tailClip.durationSeconds) : tailClip);
+    last.done = this.runPart(last);
+    const parts = [...this.runs.filter((run) => run !== replaced), last];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = await Promise.race([
       Promise.all(parts.map((part) => part.done)).then(() => false),
@@ -90,8 +107,6 @@ export class SpeechSegmentQueue {
     ]);
     clearTimeout(timer);
     if (timedOut) this.fail(`segments were still running after ${Math.round(budgetMs)} ms, the expected time for the whole recording`);
-    const languages = new Set(parts.map((part) => part.result?.detectedLanguage).filter(Boolean));
-    if (languages.size > 1) this.fail("segments detected different languages");
     if (this.failure) {
       this.cancel(this.failure);
       return { fallback: this.failure };
@@ -100,18 +115,23 @@ export class SpeechSegmentQueue {
     return { results: parts.map((part) => part.result!), durationsSeconds: parts.map((part) => part.durationSeconds) };
   }
 
-  private async runPart(run: PartRun, part: SpeechPart): Promise<void> {
+  private async runPart(run: PartRun): Promise<void> {
     const clip = run.clip;
     run.clip = null;
-    if (this.failure || !clip) return;
+    if (this.failure || run.replaced.signal.aborted || !clip) return;
     run.startedAt = this.now();
     try {
-      run.result = await this.transcribe(clip, this.controller.signal, part);
+      run.result = await this.transcribe(clip, AbortSignal.any([this.controller.signal, run.replaced.signal]));
     } catch {
       run.result = null;
     }
     run.finishedAt = this.now();
-    if (!run.result) this.fail(`a ${part} failed or looked unreliable`);
+    if (run.replaced.signal.aborted) return;
+    if (!run.result) this.fail("a part failed or looked unreliable");
+    else if (run.result.detectedLanguage) {
+      this.language ??= run.result.detectedLanguage;
+      if (run.result.detectedLanguage !== this.language) this.fail("parts detected different languages");
+    }
   }
 
   private fail(reason: string): void {
@@ -129,4 +149,10 @@ export class SpeechSegmentQueue {
     }
     return WAIT_BASE_MS + rate * recordingSeconds;
   }
+}
+
+function endOfClip(clip: AudioClip, seconds: number): AudioClip {
+  const pcmData = clip.pcmData.slice(Math.max(0, clip.pcmData.length - Math.round(seconds * clip.sampleRate)));
+  const frames = Math.ceil((clip.rmsFrames.length * pcmData.length) / Math.max(1, clip.pcmData.length));
+  return { ...clip, pcmData, durationSeconds: pcmData.length / clip.sampleRate, rmsFrames: clip.rmsFrames.slice(clip.rmsFrames.length - frames) };
 }

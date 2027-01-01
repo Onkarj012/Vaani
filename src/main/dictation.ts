@@ -51,7 +51,7 @@ import { applyDictionary, cleanupText, clipboardSnippetExpands, hasSpokenContent
 import { detectDictionarySuggestions, isAutoLearnableDictionarySuggestion, isValidDictionarySuggestion } from "@shared/dictionarySuggestions";
 import { buildVocabularyTerms, getTranscriptionTimeoutMs, joinSegmentResults, TranscriptionCancelledError, TranscriptionDeadlineExceededError, TranscriptionChainError, TranscriptionService, type FormatTranscriptTraceResult, type TranscribeOptions } from "./transcription";
 import { SessionTimers } from "./dictation/sessionTimers";
-import { SpeechSegmentQueue, type SpeechPart } from "./dictation/speechSegments";
+import { SpeechSegmentQueue } from "./dictation/speechSegments";
 import { decideTranscriptInsertion, finalizeTranscriptDecision } from "./transcriptQuality";
 import { mergeDictationTracePatch } from "./dictationTraceSnapshot";
 import { FORMATTER_KEY_REJECTED_REASON, liveFormattingTimeoutMs, NO_API_KEY_REASON, NO_PROVIDER_REASON } from "./providers/formatting-constants";
@@ -1352,29 +1352,27 @@ export class DictationService {
     const session = restoreSessionSettings(snapshot);
     const provider = resolveAppProfile(session.appProfiles ?? [], target?.appBundleId ?? null)?.transcriptionProvider || session.transcriptionProvider;
     if (!settings.transcribeWhileSpeaking || session.offlineMode === "always-offline" || provider === "local-whisper") return null;
-    return new SpeechSegmentQueue((clip, partSignal, part) => this.transcribeSpeechPart(clip, partSignal, part, snapshot, target), signal);
+    return new SpeechSegmentQueue((clip, partSignal) => this.transcribeSpeechPart(clip, partSignal, snapshot, target), signal);
   }
 
   // Joined text of the segments and the tail, or null when the whole recording must be sent instead.
   private async transcribeFromSegments(segments: SpeechSegmentQueue, clip: AudioClip, summary: NonNullable<RecorderSubmission["speechSegments"]>): Promise<TranscriptionResult | null> {
-    const outcome = await segments.settle(summary.count, clip.durationSeconds, summary.tailClip, summary.tailQuiet);
+    const outcome = await segments.settle(summary.count, clip, summary.tailClip, summary.tailQuiet);
     if ("fallback" in outcome) {
       debug("dictation", `speech segments not used, sending the whole recording: ${outcome.fallback}`);
       return null;
     }
-    debug("dictation", `speech segments used: ${outcome.results.length - 1} segments and the tail`);
+    debug("dictation", `speech segments used: ${outcome.results.length} parts`);
     return joinSegmentResults(outcome.results, outcome.durationsSeconds);
   }
 
   // One part of the recording, with the provider, model, language, hints and quality rules of the whole-clip request.
-  private async transcribeSpeechPart(clip: AudioClip, signal: AbortSignal, part: SpeechPart, snapshot: SessionSettingsSnapshot, target: AppContextResult | null): Promise<TranscriptionResult | null> {
+  private async transcribeSpeechPart(clip: AudioClip, signal: AbortSignal, snapshot: SessionSettingsSnapshot, target: AppContextResult | null): Promise<TranscriptionResult | null> {
     const settings = restoreSessionSettings(snapshot);
     const appProfile = resolveAppProfile(settings.appProfiles ?? [], target?.appBundleId ?? null);
     const validationClip = trimSilence(clip, settings.silenceThreshold);
     const speechGate = evaluateSpeechGate(clip.rmsFrames, clip.pcmData);
-    const empty: TranscriptionResult = { rawText: "", formattedText: "", language: null };
-    // A digitally silent tail holds no words. A silent segment is unexpected, so the whole clip is sent.
-    if (speechGate.decision === "silent") return part === "segment" ? null : empty;
+    if (speechGate.decision === "silent") return null;
     const qualityClip = preGainClip(clip);
     const hintTerms = buildVocabularyTerms(settings);
     const result = await this.transcription.transcribe(clip, {
@@ -1385,18 +1383,10 @@ export class DictationService {
       retryClip: validationClip,
       deadlineAt: Date.now() + getTranscriptionTimeoutMs(clip),
       signal,
-      // A quiet tail is the pause after the last word, where a doubtful reply means no words. Asking the fallback provider only adds wait.
-      ...(part === "quiet-tail" ? {} : { rejectResult: (candidate: TranscriptionResult) => decideTranscriptInsertion(candidate.rawText, qualityClip, candidate.quality, hintTerms).action === "retry" }),
+      rejectResult: (candidate: TranscriptionResult) => decideTranscriptInsertion(candidate.rawText, qualityClip, candidate.quality, hintTerms).action === "retry",
     });
-    const decision = finalizeTranscriptDecision(decideTranscriptInsertion(result.rawText, qualityClip, result.quality, hintTerms));
-    if (decision.action === "insert") return result;
-    // A tail with no words comes back empty, or as a phrase Whisper invents on silence ("you"). It counts as no words
-    // only when the reply was empty on audio the gate did not call speech, or the quality rules called it
-    // no speech and the recorder found the whole tail below its pause level. Anything else sends the whole clip.
-    const emptyReply = decision.reason === "empty-transcript" && speechGate.decision !== "speech";
-    const noSpeechInPause = part === "quiet-tail" && (decision.reason === "empty-transcript" || decision.action === "save");
-    if (part !== "segment" && (emptyReply || noSpeechInPause)) return { ...result, rawText: "", formattedText: "" };
-    return null;
+    // Stricter than the whole clip: text that is still doubtful after the fallback provider sends the whole recording.
+    return decideTranscriptInsertion(result.rawText, qualityClip, result.quality, hintTerms).action === "insert" ? result : null;
   }
 
   private isCaptureStage(): boolean {

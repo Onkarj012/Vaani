@@ -143,35 +143,73 @@ describe("transcribe while speaking", () => {
     expect(finalText(service)).toBe("The whole recording.");
   });
 
-  it.each([
-    [true, "First part."],
-    [false, "The whole recording."],
-  ])("uses a no-speech reply on the tail as no words only when the tail was quiet (quiet %s)", async (tailQuiet, expected) => {
+  it("transcribes a quiet tail together with the part before it, so nothing is guessed about the pause", async () => {
+    const { service, transcribe, replies, start } = createService();
+    const [first, second, tail] = [speech(22), speech(21), speech(1)];
+    const secondReply = deferred<Reply>();
+    replies.set(first, { text: "First part." });
+    replies.set(second, secondReply.promise);
+    const sessionId = start();
+    service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
+    service.submitSpeechSegment({ sessionId, segmentIndex: 1, clip: second });
+    await flush();
+    service.endHotkeySession();
+    transcribe.mockImplementationOnce(async () => ({ rawText: "second part, thanks.", formattedText: "", language: "en" }));
+    const done = service.submitAudioClip({ sessionId, clip: joinedClip(first, second, tail), speechSegments: { count: 2, tailClip: tail, tailQuiet: true } });
+    await flush();
+    // The earlier request for the second part is stopped, and the tail is never asked on its own.
+    expect(transcribe.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+    expect(transcribe).toHaveBeenCalledTimes(3);
+    expect(transcribe.mock.calls[2]?.[0].durationSeconds).toBeCloseTo(22, 2);
+    await done;
+    expect(finalText(service)).toBe("First part. second part, thanks.");
+  });
+
+  it("sends the whole recording at once when a quiet tail follows the only part", async () => {
     const { service, transcribe, replies, start } = createService();
     const [first, tail] = [speech(22), speech(0.6)];
     const whole = joinedClip(first, tail);
     replies.set(first, { text: "First part." });
-    replies.set(tail, { text: "you", quality: { provider: "groq", attemptCount: 1, supportsConfidence: true, transcriptLength: 3, noSpeechProbability: 0.95 } });
+    replies.set(tail, { text: "you" });
     replies.set(whole, { text: "The whole recording." });
     const sessionId = start();
     service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
     service.endHotkeySession();
-    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail, tailQuiet } });
-    expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual(tailQuiet ? [first, tail] : [first, tail, whole]);
-    expect(finalText(service)).toBe(expected);
+    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail, tailQuiet: true } });
+    expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([first, whole]);
+    expect(finalText(service)).toBe("The whole recording.");
   });
 
-  it("does not ask for a second opinion on a quiet tail, so a pause before release costs no fallback request", async () => {
+  it("sends the whole recording when the parts do not cover it", async () => {
     const { service, transcribe, replies, start } = createService();
-    const [first, tail] = [speech(22), speech(0.6)];
+    const [first, tail] = [speech(22), speech(3)];
+    const whole = speech(45);
     replies.set(first, { text: "First part." });
-    replies.set(tail, { text: "you" });
+    replies.set(tail, { text: "the end." });
+    replies.set(whole, { text: "The whole recording." });
     const sessionId = start();
     service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
     service.endHotkeySession();
-    await service.submitAudioClip({ sessionId, clip: joinedClip(first, tail), speechSegments: { count: 1, tailClip: tail, tailQuiet: true } });
-    expect(transcribe.mock.calls[0]?.[1]?.rejectResult).toBeTypeOf("function");
-    expect(transcribe.mock.calls[1]?.[1]?.rejectResult).toBeUndefined();
+    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 1, tailClip: tail, tailQuiet: false } });
+    expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([first, whole]);
+    expect(finalText(service)).toBe("The whole recording.");
+  });
+
+  it("does not wait for the tail when finished parts already disagree on the language", async () => {
+    const { service, transcribe, replies, start } = createService();
+    const [first, second, tail] = [speech(22), speech(21), speech(3)];
+    const whole = joinedClip(first, second, tail);
+    replies.set(whole, { text: "The whole recording." });
+    const inLanguage = (text: string, detectedLanguage: string) => async () => ({ rawText: text, formattedText: text, language: "en", detectedLanguage });
+    transcribe.mockImplementationOnce(inLanguage("First part.", "english")).mockImplementationOnce(inLanguage("Zweiter Teil.", "german"));
+    const sessionId = start();
+    service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
+    service.submitSpeechSegment({ sessionId, segmentIndex: 1, clip: second });
+    await flush();
+    service.endHotkeySession();
+    await service.submitAudioClip({ sessionId, clip: whole, speechSegments: { count: 2, tailClip: tail, tailQuiet: false } });
+    expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([first, second, whole]);
+    expect(finalText(service)).toBe("The whole recording.");
   });
 
   it("sends the whole recording as soon as a part fails, without waiting for the others", async () => {
@@ -194,18 +232,6 @@ describe("transcribe while speaking", () => {
     expect(transcribe.mock.calls.map(([clip]) => clip)).toEqual([first, tail, whole]);
     await done;
     expect(finalText(service)).toBe("The whole recording.");
-  });
-
-  it("keeps real words on a quiet tail", async () => {
-    const { service, replies, start } = createService();
-    const [first, tail] = [speech(22), speech(1)];
-    replies.set(first, { text: "First part." });
-    replies.set(tail, { text: "and done." });
-    const sessionId = start();
-    service.submitSpeechSegment({ sessionId, segmentIndex: 0, clip: first });
-    service.endHotkeySession();
-    await service.submitAudioClip({ sessionId, clip: joinedClip(first, tail), speechSegments: { count: 1, tailClip: tail, tailQuiet: true } });
-    expect(finalText(service)).toBe("First part. and done.");
   });
 
   it("sends the whole recording when the recorder's segment count does not match what arrived", async () => {
