@@ -120,7 +120,8 @@ describe("deriveRecentHistoryItems", () => {
     );
 
     // Every label reads Intl.DateTimeFormat.format once: a clock for each row, plus a date for rows from other days.
-    const formatSpy = vi.spyOn(Intl.DateTimeFormat.prototype, "format", "get");
+    const formatter: { format: unknown } = Intl.DateTimeFormat.prototype;
+    const formatSpy = vi.spyOn(formatter, "format", "get");
     try {
       const items = deriveRecentHistoryItems(entries, 4, now);
       expect(items).toHaveLength(4);
