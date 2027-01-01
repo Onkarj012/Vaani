@@ -178,7 +178,7 @@ describe("CaptureBackendController", () => {
 
   it("keeps suspension and resume on the native backend when processing changes mid-session", () => {
     const config: RecorderConfig = { preWarmMic: false, captureBackend: "native", captureProcessing: "default" };
-    const partialClip: AudioClip = { pcmData: [0.1, 0.2], sampleRate: 16_000, durationSeconds: 2 / 16_000, rmsFrames: [0.1] };
+    const partialClip: AudioClip = { pcmData: Float32Array.of(0.1, 0.2), sampleRate: 16_000, durationSeconds: 2 / 16_000, rmsFrames: [0.1] };
     const native = {
       isReady: vi.fn(() => true),
       startRecording: vi.fn(() => true),

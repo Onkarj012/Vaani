@@ -19,6 +19,7 @@ import {
   RECOVERY_KEYCHAIN_SERVICE,
   RecoveryKeyStore,
 } from "@main/keychain";
+import { createWavBuffer } from "@main/providers/shared/audioUtils";
 
 let root: string | null = null;
 let roots: string[] = [];
@@ -32,7 +33,7 @@ afterEach(async () => {
 function clip(durationSeconds = 0.75) {
   const sampleCount = Math.round(durationSeconds * 16_000);
   return {
-    pcmData: Array.from({ length: sampleCount }, (_, index) => index % 2 === 0 ? 0.2 : -0.2),
+    pcmData: Float32Array.from({ length: sampleCount }, (_, index) => index % 2 === 0 ? 0.2 : -0.2),
     sampleRate: 16_000,
     durationSeconds,
     rmsFrames: Array.from({ length: Math.ceil(durationSeconds * 50) }, () => 0.2),
@@ -42,7 +43,7 @@ function clip(durationSeconds = 0.75) {
 function silentClip(durationSeconds = 1) {
   const sampleCount = Math.round(durationSeconds * 16_000);
   return {
-    pcmData: Array.from({ length: sampleCount }, () => 0),
+    pcmData: Float32Array.from({ length: sampleCount }, () => 0),
     sampleRate: 16_000,
     durationSeconds,
     rmsFrames: Array.from({ length: Math.ceil(durationSeconds * 50) }, () => 0),
@@ -144,8 +145,9 @@ describe("EncryptedRecoveryAudioStore", () => {
     expect(result.audio.durationSeconds).toBe(0.75);
     expect(result.audio.checksum).toMatch(/^[a-f0-9]{64}$/);
     const bytes = await readFile(result.audio.path);
-    expect(bytes.includes(Buffer.from("0.2"))).toBe(false);
-    expect(bytes.includes(Buffer.from("RIFF"))).toBe(false);
+    const plaintext = createWavBuffer(clip());
+    expect(bytes.includes(plaintext.subarray(0, 44))).toBe(false);
+    expect(bytes.includes(plaintext.subarray(44, 108))).toBe(false);
     expect((await readdir(join(root ?? "", "audio"))).filter((name) => name.startsWith(".tmp-") || name.endsWith(".wav"))).toEqual([]);
     expect((await journal.getBySessionId(entry.sessionId))?.audio?.path).toBe(result.audio.path);
   });

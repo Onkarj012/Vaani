@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { DictationEntry, DictationState, Settings, UpdateNotificationPayload } from "@shared/types";
 import type { RecoveryEntryView, RecoveryStorageUsage } from "@shared/recovery";
+import { useLocalDay } from "@renderer/hooks/useLocalDay";
 import { buildResetSettingsPatch } from "@renderer/lib/settingsReset";
 import {
   computeEntryFacts,
@@ -17,6 +18,7 @@ import {
   createHistoryHaystack,
   deriveStats,
   deriveWeeklyActivity,
+  formatHistoryTime,
   mapDictionaryItems,
   type DictionaryItemView,
   type StatsView,
@@ -93,7 +95,6 @@ interface VaaniUiContextValue {
   theme: ThemeId;
   setTheme: (theme: ThemeId) => void;
   dictation: DictationState;
-  bars: number[];
   settings: Settings;
   settingsLoading: boolean;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
@@ -143,7 +144,6 @@ const VaaniUiContext = createContext<VaaniUiContextValue | null>(null);
 export function VaaniUiProvider({
   children,
   dictation,
-  bars,
   settings,
   settingsLoading,
   updateSettings,
@@ -153,7 +153,6 @@ export function VaaniUiProvider({
 }: {
   children: ReactNode;
   dictation: DictationState;
-  bars: number[];
   settings: Settings;
   settingsLoading: boolean;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
@@ -300,7 +299,8 @@ export function VaaniUiProvider({
     await updateSettings({ snippets: next });
   }, [settings.snippets, updateSettings]);
 
-  const historyItems = useMemo(() => mapHistoryItems(history.entries), [history.entries]);
+  const localDay = useLocalDay();
+  const historyItems = useMemo(() => mapHistoryItems(history.entries), [history.entries, localDay]);
   const wordHistory = useMemo(() => mapWordHistory(history.entries), [history.entries]);
   const entryFacts = useMemo(() => computeEntryFacts(history.entries), [history.entries]);
   const historyHaystack = useMemo(() => createHistoryHaystack(history.entries), [history.entries]);
@@ -323,7 +323,6 @@ export function VaaniUiProvider({
     theme,
     setTheme,
     dictation,
-    bars,
     settings,
     settingsLoading,
     updateSettings,
@@ -369,7 +368,6 @@ export function VaaniUiProvider({
   }), [
     addDictionaryWord,
     addSnippet,
-    bars,
     checkForUpdates,
     copyHistoryEntry,
     dictation,
@@ -423,13 +421,13 @@ function mapSnippets(snippets: Array<{ trigger: string; content: string }>): Sni
   }));
 }
 
-export function mapHistoryItems(entries: DictationEntry[]): HistoryItemView[] {
+export function mapHistoryItems(entries: DictationEntry[], now = new Date()): HistoryItemView[] {
   return [...entries]
     .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))
     .map((entry) => ({
       id: entry.id,
-      group: groupForTimestamp(entry.timestamp),
-      time: formatDisplayTime(entry.timestamp),
+      group: groupForTimestamp(entry.timestamp, now),
+      time: formatHistoryTime(entry.timestamp, now),
       text: entry.cleanedText,
       duration: formatShortDuration(entry.durationSeconds),
       wordCount: countWords(entry.cleanedText),
@@ -459,13 +457,6 @@ function mapUserDictionary(corrections: Array<{ spoken: string; written: string 
     replacement: written,
     category: "correction" as const
   }));
-}
-
-function formatDisplayTime(timestamp: string): string {
-  return new Date(timestamp).toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit"
-  });
 }
 
 function formatShortDuration(durationSeconds: number): string {
@@ -510,9 +501,8 @@ function formatTerminalTimestamp(timestamp: string): string {
   }).toUpperCase();
 }
 
-function groupForTimestamp(timestamp: string): string {
+function groupForTimestamp(timestamp: string, now = new Date()): string {
   const date = new Date(timestamp);
-  const now = new Date();
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (isSameDay(date, now)) {

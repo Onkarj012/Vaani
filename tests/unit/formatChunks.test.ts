@@ -83,4 +83,18 @@ describe("splitForFormatting", () => {
     expect(capped).toHaveLength(4);
     expect(capped.join(" ")).toBe(manySentences.join(" "));
   });
+
+  it.each(["No wait, make it Tuesday.", "Sorry, I meant Tuesday.", "I mean Tuesday.", "Actually, Tuesday works better."])(
+    "keeps a correction with the sentence before it (%s)",
+    (correction) => {
+      const filler = (count: number) => `${Array.from({ length: count }, (_, index) => `word${index}`).join(" ")}.`;
+      const text = [filler(36), "Send the build on Monday.", correction, filler(36)].join(" ");
+      // The first chunk is full after the Monday sentence or before it, so only the correction rule keeps the pair together.
+      for (const lead of [36, 30]) {
+        const chunks = splitForFormatting(text.replace(filler(36), filler(lead)));
+        expect(chunks.length).toBeGreaterThan(1);
+        expect(chunks.some((chunk) => chunk.includes("Monday.") && chunk.includes(correction))).toBe(true);
+      }
+    },
+  );
 });

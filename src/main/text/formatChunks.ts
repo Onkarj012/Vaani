@@ -3,6 +3,8 @@ const MIN_WORDS_PER_CHUNK = 35;
 const MAX_FORMAT_CHUNKS = 4;
 
 const ENUMERATION_CUE_RE = /\b(?:first(?:ly)?|second(?:ly)?|third(?:ly)?|number\s+(?:one|two|1|2)|bullet\s+point|point\s+(?:one|1))\b/i;
+// A sentence that corrects the one before it. Both must reach the formatter together.
+const CORRECTION_START_RE = /^(?:no\b|wait\b|sorry\b|i\s+mean(?:t)?\b|actually\b|rather\b|or\s+rather\b|make\s+(?:that|it)\b|scratch\s+that\b|delete\s+that\b)/i;
 const ABBREVIATION_END_RE = /(?:(?:\b\p{L}\.){2,}|\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|Jr|Sr|Inc|Ltd|Corp)\.)$/iu;
 const SENTENCE_END_RE = /([.?!।])[ \t]+(?![ \t\r\n])/g;
 
@@ -50,7 +52,8 @@ export function splitForFormatting(text: string): string[] {
     currentSentences.push(sentence);
     currentWords += countWords(sentence);
 
-    if (chunks.length < MAX_FORMAT_CHUNKS - 1 && index < sentences.length - 1 && currentWords >= targetWords) {
+    const next = sentences[index + 1];
+    if (chunks.length < MAX_FORMAT_CHUNKS - 1 && next && currentWords >= targetWords && !CORRECTION_START_RE.test(next)) {
       chunks.push(currentSentences.join(" "));
       currentSentences = [];
       currentWords = 0;

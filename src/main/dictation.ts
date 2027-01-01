@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { writeFile, mkdir, readFile, unlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { homedir } from "node:os";
 import type { DictionarySuggestion } from "@shared/dictionarySuggestions";
 import type { BrowserWindow } from "electron";
 import type {
@@ -36,9 +35,10 @@ import { trimSilence, isValidClip } from "./audio/vad";
 import { evaluateSpeechGate } from "./audio/speechGate";
 import { AppDetector, type AppContextResult } from "./context/appDetector";
 import { TextInjector } from "./injection";
-import { cancelPendingClipboardRestore, settlePendingCaretMove } from "./injection/clipboard";
+import { cancelPendingClipboardRestore, readUserClipboardText, settlePendingCaretMove } from "./injection/clipboard";
 import { nativeBridge } from "./nativeBridge";
 import { debug } from "@main/log";
+import { defaultRecordingsPath } from "@main/dataPaths";
 import { OverlayController } from "./overlay";
 import { HistoryStore } from "./store/history";
 import { DictationTraceStore } from "./store/dictationTrace";
@@ -1167,7 +1167,7 @@ export class DictationService {
     return true;
   }
 
-  async demoTranscribe(clip: { pcmData: number[]; sampleRate: number; durationSeconds: number; rmsFrames: number[] }): Promise<string> {
+  async demoTranscribe(clip: { pcmData: Float32Array; sampleRate: number; durationSeconds: number; rmsFrames: number[] }): Promise<string> {
     const action = this.beginRecoveryAction();
     const transcriptionTimeoutMs = getTranscriptionTimeoutMs(clip);
     const transcriptionDeadlineAt = Date.now() + transcriptionTimeoutMs;
@@ -1239,10 +1239,10 @@ export class DictationService {
     this.mainWindow?.webContents.send(IpcChannel.Navigation, { route });
   }
 
-  private async saveRecordingToDisk(clip: { pcmData: number[]; sampleRate: number; durationSeconds: number; rmsFrames: number[] }, settings: SessionSettingsSnapshot): Promise<string | null> {
+  private async saveRecordingToDisk(clip: { pcmData: Float32Array; sampleRate: number; durationSeconds: number; rmsFrames: number[] }, settings: SessionSettingsSnapshot): Promise<string | null> {
     try {
       if (!settings.saveRecordings || !this.settings.get().saveRecordings) return null;
-      const dir = settings.recordingsPath || join(homedir(), "Documents", "Vaani Recordings");
+      const dir = settings.recordingsPath || defaultRecordingsPath();
       if (!existsSync(dir)) await mkdir(dir, { recursive: true, mode: 0o700 });
 
       const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -2179,8 +2179,8 @@ function getElectronAppVersion(): string {
   return electronModule.app?.getVersion() ?? electronModule.default?.app?.getVersion() ?? "unresolved";
 }
 
-function clippedCopy(clip: { pcmData: number[]; sampleRate: number; durationSeconds: number; rmsFrames: number[] }): { pcmData: number[]; sampleRate: number; durationSeconds: number; rmsFrames: number[] } {
-  return { pcmData: [...clip.pcmData], sampleRate: clip.sampleRate, durationSeconds: clip.durationSeconds, rmsFrames: [...clip.rmsFrames] };
+function clippedCopy(clip: { pcmData: Float32Array; sampleRate: number; durationSeconds: number; rmsFrames: number[] }): { pcmData: Float32Array; sampleRate: number; durationSeconds: number; rmsFrames: number[] } {
+  return { pcmData: clip.pcmData.slice(), sampleRate: clip.sampleRate, durationSeconds: clip.durationSeconds, rmsFrames: [...clip.rmsFrames] };
 }
 
 // Undoes the boost on frame levels, so transcript heuristics keep judging the mic's own level.
@@ -2383,7 +2383,7 @@ function parseRecoveryWav(bytes: Buffer): AudioClip {
   }
   const dataLength = Math.min(bytes.readUInt32LE(dataOffset + 4), bytes.length - dataOffset - 8);
   if (dataLength <= 0 || dataLength % 2 !== 0) throw new Error("Recovery audio has no samples.");
-  const pcmData = new Array<number>(dataLength / 2);
+  const pcmData = new Float32Array(dataLength / 2);
   for (let index = 0; index < pcmData.length; index += 1) {
     pcmData[index] = bytes.readInt16LE(dataOffset + 8 + index * 2) / 32_768;
   }
@@ -2496,10 +2496,10 @@ function resolveAppProfile(appProfiles: NonNullable<Settings["appProfiles"]>, bu
   return appProfiles.find(p => p.appBundleIds.some(b => b.toLowerCase() === id)) ?? null;
 }
 
-// Reads the clipboard once, only when a {{clipboard}} snippet expands in this text. Electron 44 made readText async.
+// Reads the user's clipboard once, only when a {{clipboard}} snippet expands in this text. Electron 44 made readText async.
 export async function snippetPlaceholderResolver(settings: Settings, text: string, appProfileId: string | null | undefined): Promise<(name: "date" | "time" | "clipboard") => string> {
   const needsClipboard = clipboardSnippetExpands(text, settings.snippets ?? [], appProfileId);
-  const clipboardText = needsClipboard ? await electron.clipboard.readText() : "";
+  const clipboardText = needsClipboard ? await readUserClipboardText() : "";
   return (name) => {
     const now = new Date();
     if (name === "date") return now.toLocaleDateString();

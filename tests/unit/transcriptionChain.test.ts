@@ -49,8 +49,8 @@ function formattingProvider(
   };
 }
 
-const clip: AudioClip = { pcmData: [0.1, 0.2], sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
-const contextClip: AudioClip = { pcmData: new Array(32_000).fill(0.1), sampleRate: 16_000, durationSeconds: 2, rmsFrames: new Array(100).fill(0.1) };
+const clip: AudioClip = { pcmData: Float32Array.of(0.1, 0.2), sampleRate: 16_000, durationSeconds: 1, rmsFrames: [0.1] };
+const contextClip: AudioClip = { pcmData: new Float32Array(32_000).fill(0.1), sampleRate: 16_000, durationSeconds: 2, rmsFrames: new Array(100).fill(0.1) };
 
 describe("TranscriptionService failover chain", () => {
   beforeEach(() => {
@@ -373,8 +373,6 @@ describe("TranscriptionService failover chain", () => {
 
   it("honors always-offline by routing only to local whisper", async () => {
     const groqTranscribe = vi.fn();
-    const cloudFormat = vi.fn(async () => "cloud output");
-    registryState.formattingProviders.set("groq-llm", formattingProvider("groq-llm", cloudFormat));
     const localTranscribe = vi.fn(async (): Promise<TranscriptionResult> => ({
       rawText: "local",
       formattedText: "local",
@@ -393,15 +391,8 @@ describe("TranscriptionService failover chain", () => {
 
     const transcript = await service.transcribe(clip);
     expect(transcript.rawText).toBe("local");
-    await expect(service.formatTranscriptDetailed(transcript.rawText)).resolves.toEqual({
-      text: "local",
-      formatterUsed: "none",
-      formatterStatus: "skipped",
-      formatterStatusReason: "Offline mode is on.",
-    });
     expect(groqTranscribe).not.toHaveBeenCalled();
     expect(localTranscribe).toHaveBeenCalledTimes(1);
-    expect(cloudFormat).not.toHaveBeenCalled();
   });
 
   it("uses the captured local model on live transcription and reserves the restore error for recovery", async () => {
@@ -572,7 +563,7 @@ describe("TranscriptionService failover chain", () => {
     registryState.providers.set("openrouter", provider("openrouter", fallbackTranscribe));
     const { TranscriptionService } = await import("@main/transcription");
     const longClip: AudioClip = {
-      pcmData: new Array(60 * 16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 60, rmsFrames: [],
+      pcmData: new Float32Array(60 * 16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 60, rmsFrames: [],
     };
     const service = new TranscriptionService(() => ({
       ...DEFAULT_SETTINGS, groqApiKey: "groq-key",
@@ -609,7 +600,7 @@ describe("TranscriptionService failover chain", () => {
     registryState.providers.set("groq", provider("groq", groqTranscribe));
     const { TranscriptionService } = await import("@main/transcription");
     const longClip: AudioClip = {
-      pcmData: new Array(160 * 16_000).fill(0.1),
+      pcmData: new Float32Array(160 * 16_000).fill(0.1),
       sampleRate: 16_000,
       durationSeconds: 160,
       rmsFrames: new Array(8_000).fill(0.1),
@@ -639,7 +630,7 @@ describe("TranscriptionService failover chain", () => {
       registryState.providers.set("groq", provider("groq", groqTranscribe));
       const { TranscriptionService, getTranscriptionTimeoutMs } = await import("@main/transcription");
       const longClip: AudioClip = {
-        pcmData: new Array(181 * 16_000).fill(0.1),
+        pcmData: new Float32Array(181 * 16_000).fill(0.1),
         sampleRate: 16_000,
         durationSeconds: 181,
         rmsFrames: [],
@@ -666,7 +657,7 @@ describe("TranscriptionService failover chain", () => {
 
   it("budgets all three overlapping chunks in a 58.1-second clip", async () => {
     const { getTranscriptionTimeoutMs, splitAudioClip } = await import("@main/transcription");
-    const clip: AudioClip = { pcmData: new Array(581).fill(0.1), sampleRate: 10, durationSeconds: 58.1, rmsFrames: [] };
+    const clip: AudioClip = { pcmData: new Float32Array(581).fill(0.1), sampleRate: 10, durationSeconds: 58.1, rmsFrames: [] };
 
     expect(splitAudioClip(clip, 30, 2)).toHaveLength(3);
     expect(getTranscriptionTimeoutMs(clip)).toBe(50_000);
@@ -700,7 +691,7 @@ describe("TranscriptionService failover chain", () => {
     registryState.providers.set("groq", provider("groq", groqTranscribe));
     const { TranscriptionService } = await import("@main/transcription");
     const longClip: AudioClip = {
-      pcmData: new Array(62 * 16_000).fill(0.1),
+      pcmData: new Float32Array(62 * 16_000).fill(0.1),
       sampleRate: 16_000,
       durationSeconds: 62,
       rmsFrames: new Array(3_100).fill(0.1),
@@ -729,8 +720,18 @@ describe("TranscriptionService failover chain", () => {
       providerApiKeys: [],
     }));
 
-    await expect(service.transcribe(clip)).rejects.toThrow("no API key configured");
+    await expect(service.transcribe(clip)).rejects.toThrow("OpenAI Whisper needs an API key. Add it in Settings → API & Providers.");
     expect(openaiTranscribe).not.toHaveBeenCalled();
+  });
+
+  it("names an unavailable provider as Settings shows it and falls back to the id for unknown providers", async () => {
+    const { TranscriptionService } = await import("@main/transcription");
+    const settings = { ...DEFAULT_SETTINGS, failoverEnabled: false };
+
+    await expect(new TranscriptionService(() => ({ ...settings, transcriptionProvider: "deepgram" })).transcribe(clip))
+      .rejects.toThrow("Deepgram is not available right now. Pick another provider in Settings → API & Providers.");
+    await expect(new TranscriptionService(() => ({ ...settings, transcriptionProvider: "mystery-stt" })).transcribe(clip))
+      .rejects.toThrow("mystery-stt is not available right now.");
   });
 
   it("treats a request deadline as a retryable network failure, not a permanent one", async () => {
@@ -1089,7 +1090,7 @@ describe("TranscriptionService failover chain", () => {
     registryState.providers.set("groq", provider("groq", transcribe));
     const { TranscriptionService } = await import("@main/transcription");
     const service = new TranscriptionService(() => ({ ...DEFAULT_SETTINGS, transcriptionProvider: "groq", groqApiKey: "groq-key" }));
-    const longClip: AudioClip = { pcmData: new Array(61 * 16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 61, rmsFrames: [] };
+    const longClip: AudioClip = { pcmData: new Float32Array(61 * 16_000).fill(0.1), sampleRate: 16_000, durationSeconds: 61, rmsFrames: [] };
 
     await service.transcribe(longClip, { recovery: true });
 

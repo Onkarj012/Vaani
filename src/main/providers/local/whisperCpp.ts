@@ -3,8 +3,8 @@ import type { TranscriptionProvider } from "../types";
 import { resolveReportedLanguage } from "@main/providers/language";
 import { throwIfAborted } from "@main/cancellation";
 import { assertValidWhisperModelName } from "@shared/whisperModels";
-import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { dataPath } from "@main/dataPaths";
+import { basename } from "node:path";
 
 /**
  * Local Whisper provider using the native whisper.cpp addon.
@@ -25,7 +25,7 @@ let loadedModelName: string | null = null;
 export function ensureWhisperModel(mod: WhisperModule, modelName: string): void {
   assertValidWhisperModelName(modelName);
   if (loadedModelName === modelName && mod.whisperIsModelLoaded?.()) return;
-  const modelPath = join(homedir(), ".vaani", "models", `ggml-${modelName}.bin`);
+  const modelPath = dataPath("models", `ggml-${modelName}.bin`);
   if (!mod.whisperLoadModel?.(modelPath)) throw new Error(`Local Whisper model "${modelName}" could not be loaded.`);
   loadedModelName = modelName;
 }
@@ -71,8 +71,7 @@ export const LocalWhisperProvider: TranscriptionProvider = {
       throw new Error("No Whisper model loaded. Go to Settings → Offline Mode to download a model.");
     }
 
-    const pcmData = new Float32Array(clip.pcmData);
-    const result = mod.whisperTranscribe(pcmData, clip.sampleRate);
+    const result = mod.whisperTranscribe(clip.pcmData, clip.sampleRate);
     throwIfAborted(options.signal);
     if (!result?.trim()) throw new Error("No speech detected.");
     const rawText = result.trim();

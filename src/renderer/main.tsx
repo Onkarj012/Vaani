@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { HashRouter } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 // Check if this is being loaded as overlay mode
 const isOverlayMode = new URLSearchParams(window.location.search).get("mode") === "overlay";
 
@@ -83,16 +83,6 @@ function AppRoot() {
   const dictation = useDictation();
   const history = useHistory();
   const { settings, loading: settingsLoading, updateSettings, saveError, dismissSaveError } = useSettings();
-  const [bars, setBars] = useState<number[]>(new Array(9).fill(0));
-
-  useEffect(() => {
-    return window.vaani.onAudioLevel((_level, nextBars) => {
-      if (nextBars?.length) {
-        setBars(nextBars);
-      }
-    });
-  }, []);
-
   useEffect(() => {
     if (dictation.status === "completed") {
       void history.reload();
@@ -102,7 +92,6 @@ function AppRoot() {
   return (
     <VaaniUiProvider
       dictation={dictation}
-      bars={bars}
       settings={settings}
       settingsLoading={settingsLoading}
       updateSettings={updateSettings}

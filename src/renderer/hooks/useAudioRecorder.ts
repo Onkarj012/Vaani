@@ -394,7 +394,7 @@ export async function blobToClip(blob: Blob): Promise<AudioClip> {
     const rmsFrames = calculateRmsFrames(pcmData, TARGET_SAMPLE_RATE);
 
     return {
-      pcmData: Array.from(pcmData),
+      pcmData,
       sampleRate: TARGET_SAMPLE_RATE,
       durationSeconds: pcmData.length / TARGET_SAMPLE_RATE,
       rmsFrames

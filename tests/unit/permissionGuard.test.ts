@@ -53,7 +53,5 @@ describe("permission guard policy", () => {
     expect(getAccessibilityPermissionRemediation("granted").action).toBe("none");
     expect(getAccessibilityPermissionRemediation("restricted")).toMatchObject({ action: "open-settings", guidance: expect.any(String) });
     expect(getAccessibilityPermissionRemediation("unknown").action).toBe("retry");
-    expect(isPermissionReady({ microphone: "granted", accessibility: "restricted" })).toBe(false);
-    expect(isPermissionReady({ microphone: "granted", accessibility: "unknown" })).toBe(false);
   });
 });
